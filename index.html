@@ -706,6 +706,19 @@ body.asking .app{padding-bottom:calc(210px + env(safe-area-inset-bottom,0px))}
 .contact input{min-width:0}
 input[type=tel]{width:100%;min-height:50px;padding:12px 14px;border:1px solid var(--line2);border-radius:12px;background:var(--surface);font-size:17px}
 .addrin{background:var(--bg)!important}
+/* 연락처 더 넣기 (+ 연락처 추가) */
+.xpbox{display:flex;flex-direction:column;gap:6px}
+.xpbox:empty{display:none}
+.xph{display:flex;flex-direction:column;gap:4px;padding-top:6px;border-top:1px dashed var(--line)}
+.xph .xpdel{align-self:flex-end;border:0;background:none;color:var(--late);font:inherit;font-size:14px;font-weight:700;padding:4px 2px;cursor:pointer}
+.addphone{display:flex;align-items:center;justify-content:center;width:100%;min-height:40px;margin-top:6px;border:1px dashed var(--line2);border-radius:10px;background:transparent;color:var(--accent);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+#f.subjob .phx{display:none!important}
+/* 달력 맡긴 일 점 */
+.day .sdot{display:block;width:6px;height:6px;border-radius:50%;background:var(--sub);margin-top:1px}
+/* 문자: 사진 첨부 */
+.photobox{display:flex;flex-direction:column;gap:8px}
+.pthumb{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pthumb img{width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
 /* 상차지 · 하차지 여러 곳 */
 .xstops{display:flex;flex-direction:column;gap:8px}
 .xstops:empty{display:none}
@@ -1014,15 +1027,15 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
         <div class="srcetc" id="f-srcetc" hidden><input type="text" id="f-srctext" placeholder="어떤 콜인지 적어 주세요 (예: 화물맨)" aria-label="기타 콜 이름"><div class="recent" id="r-src"></div></div></div>
       <div class="card field"><label for="f-date">상차일 <em>*</em></label><input type="date" id="f-date"></div>
       <div class="card field"><label for="f-client" id="f-clientlbl">화주 / 거래처</label><input type="text" id="f-client" placeholder="예: 대한물류"><div class="cpast" id="f-cpast" hidden></div><div class="recent" id="r-client"></div>
-        <div class="contact"><input type="text" id="f-clientname" placeholder="담당자 이름" aria-label="화주 담당자 이름"><input type="tel" id="f-clientphone" class="phone" inputmode="tel" placeholder="연락처 (010-1234-5678)" aria-label="화주 연락처"></div></div>
+        <div class="contact"><input type="text" id="f-clientname" placeholder="담당자 이름" aria-label="화주 담당자 이름"><input type="tel" id="f-clientphone" class="phone" inputmode="tel" placeholder="연락처 (010-1234-5678)" aria-label="화주 연락처"></div><div class="xpbox" id="f-xp-client"></div><button type="button" class="addphone" data-addphone="client">+ 연락처 추가</button></div>
       <div class="card field"><label for="f-from"><i class="mk from"></i>상차지 <em>*</em></label><input type="text" id="f-from" placeholder="시·군 (예: 평택)"><div class="recent" id="r-from"></div><div class="places" id="pl-from"></div>
         <input type="text" id="f-fromaddr" class="addrin" placeholder="상세주소 (예: 포승읍 평택항로 156, 2창고)" aria-label="상차지 상세주소">
-        <div class="contact"><input type="text" id="f-fromname" placeholder="상차 담당자" aria-label="상차지 담당자 이름"><input type="tel" id="f-fromphone" class="phone" inputmode="tel" placeholder="상차지 연락처" aria-label="상차지 연락처"></div>
+        <div class="contact"><input type="text" id="f-fromname" placeholder="상차 담당자" aria-label="상차지 담당자 이름"><input type="tel" id="f-fromphone" class="phone" inputmode="tel" placeholder="상차지 연락처" aria-label="상차지 연락처"></div><div class="xpbox phx" id="f-xp-from"></div><button type="button" class="addphone phx" data-addphone="from">+ 연락처 추가</button>
         <div class="xstops" id="f-xfrom"></div><button type="button" class="addstop" data-addstop="from"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>상차지 추가</button></div>
       <div class="flow" aria-hidden="true"><span><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></span></div>
       <div class="card field"><label for="f-to"><i class="mk to"></i>하차지 <em>*</em></label><input type="text" id="f-to" placeholder="시·군 (예: 대전)"><div class="recent" id="r-to"></div><div class="places" id="pl-to"></div>
         <input type="text" id="f-toaddr" class="addrin" placeholder="상세주소 (예: 대덕구 대화로 100)" aria-label="하차지 상세주소">
-        <div class="contact"><input type="text" id="f-toname" placeholder="하차 담당자" aria-label="하차지 담당자 이름"><input type="tel" id="f-tophone" class="phone" inputmode="tel" placeholder="하차지 연락처" aria-label="하차지 연락처"></div>
+        <div class="contact"><input type="text" id="f-toname" placeholder="하차 담당자" aria-label="하차지 담당자 이름"><input type="tel" id="f-tophone" class="phone" inputmode="tel" placeholder="하차지 연락처" aria-label="하차지 연락처"></div><div class="xpbox phx" id="f-xp-to"></div><button type="button" class="addphone phx" data-addphone="to">+ 연락처 추가</button>
         <div class="xstops" id="f-xto"></div><button type="button" class="addstop" data-addstop="to"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>하차지 추가</button>
         <details class="more todmore" id="f-todmore"><summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="f-todlbl">하차일 더보기</span><span id="f-todsum"></span></summary><div class="todate"><label for="f-todate">하차일</label><input type="date" id="f-todate">
           <div class="quick"><button type="button" data-tod="0">같은 날</button><button type="button" data-tod="1">다음 날</button><button type="button" data-tod="2">모레</button></div>
@@ -1210,6 +1223,7 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
     <p class="sm-amt num" id="sm-amt"></p>
     <textarea id="sm-text" rows="6" aria-label="보낼 내용 (고칠 수 있음)"></textarea>
     <div class="cpline"><p class="hint" id="sm-hint"></p><button type="button" class="btn ghost small" id="sm-undo" hidden>↺ 되돌리기</button></div>
+    <div class="photobox"><div class="pthumb"><button type="button" class="btn ghost small" id="sm-photo">📷 사진 첨부</button><span class="hint small" id="sm-photohint">인수증 사진을 함께 보낼 수 있어요</span></div><input type="file" id="sm-file" accept="image/*" hidden><div class="pthumb" id="sm-thumb" hidden><img id="sm-img" alt="첨부한 사진"><button type="button" class="btn ghost small" id="sm-photodel">사진 빼기</button></div></div>
     <div class="btnrow"><button type="button" class="btn" id="sm-send">문자 보내기</button><button type="button" class="btn ghost" id="sm-copy">복사 (카톡용)</button></div>
     <button type="button" class="btn ghost" id="sm-close">닫기</button>
   </div>

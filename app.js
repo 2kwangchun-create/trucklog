@@ -145,7 +145,7 @@ const DB={
 const store=new Map();
 let trips=[], costs=[], pays=[]; // pays: 기사에게 준 돈 (kind 'pay' · client=사람 · amount)
 function rebuild(){const live=[...store.values()].filter(t=>!t.deleted);trips=live.filter(t=>!t.kind||t.kind==='trip');costs=live.filter(t=>t.kind==='cost');pays=live.filter(t=>t.kind==='pay');buildOffsets();if(!migBusy&&typeof needMig==='function'&&needMig())setTimeout(migrateSubs,300)}
-const STR=['date','client','clientName','clientPhone','from','fromAddr','fromName','fromPhone','to','toAddr','toName','toPhone','payType','memo','kind','cat','src','smsAt','tax','toDate','loadedAt','unloadedAt','gotLog','stops','sub','subPhone','subPaid','subTax','link','stopAt','settled'];
+const STR=['date','client','clientName','clientPhone','from','fromAddr','fromName','fromPhone','to','toAddr','toName','toPhone','payType','memo','kind','cat','src','smsAt','tax','toDate','loadedAt','unloadedAt','gotLog','stops','sub','subPhone','subPaid','subTax','link','stopAt','settled','extra'];
 function normalize(r){
   const t={id:String(r.id),createdAt:Number(r.createdAt)||Number(r.updatedAt)||Date.now(),updatedAt:Number(r.updatedAt)||0,deleted:!!r.deleted,
     amount:Math.max(0,Math.round(Number(r.amount)||0)),fee:Math.max(0,Math.round(Number(r.fee)||0)),got:Math.max(0,Math.round(Number(r.got)||0)),cut:Math.max(0,Math.round(Number(r.cut)||0)),subPay:Math.max(0,Math.round(Number(r.subPay)||0)),subCash:Math.max(0,Math.round(Number(r.subCash)||0)),paid:r.paid?String(r.paid):null};
@@ -279,10 +279,10 @@ function ctHtml(p,name){
 // 길 안내: 주소를 누르면 휴대폰의 지도·내비 앱으로 (안드로이드는 geo: 주소 → 깔린 앱 중에서 고름, "항상"을 고르면 다음부턴 바로)
 const IOS=/iPhone|iPad|iPod/i.test(navigator.userAgent);
 const mapHref=q=>IOS?'https://maps.apple.com/?q='+encodeURIComponent(q):'geo:0,0?q='+encodeURIComponent(q);
-function addrBlk(label,mk,city,addr,phone,name){
+function addrBlk(label,mk,city,addr,phone,name,ex=''){
   const q=[city,addr].filter(Boolean).join(' ');
   return `<div class="blk"><span class="bl"><i class="mk ${mk}"></i>${label}</span><a class="addr maplink" href="${mapHref(q)}"><b>${esc(city)}</b>${addr?esc(addr):'<span class="na">상세주소 없음</span>'}</a>`
-    +`<div class="ct"><a class="callbtn navbtn" href="${mapHref(q)}">${ic(P.nav)}길 안내</a></div>${ctHtml(phone,name)}</div>`;
+    +`<div class="ct"><a class="callbtn navbtn" href="${mapHref(q)}">${ic(P.nav)}길 안내</a></div>${ctHtml(phone,name)}${ex}</div>`;
 }
 // 장부를 여러 달에 걸친 기간으로 보면 날짜 옆에 월도 표시
 const ledMulti=()=>!!ledRange&&ledRange.start.slice(0,7)!==ledRange.end.slice(0,7);
@@ -323,10 +323,10 @@ function rowHtml(t,mode,role){ // role: 달력에서 그날 상차(load) · 하�
     const subBlk=t.sub?`<div class="blk"><span class="bl">맡긴 일 · 기사</span><div class="addr"><b class="tapname" data-do="client" data-c="${esc(t.sub)}" role="button">${esc(t.sub)}</b>${t.settled?` <span class="chip">예전에 정리함 ${md(t.settled)}</span>`:''}</div>${ctHtml(t.subPhone,'')}`
       +`<div class="subm num"><div class="pay"><span>기사 운임</span><b>${won(t.subPay)}</b></div>${t.amount?`<div><span>운임</span><b>${won(t.amount)}</b></div><div><span>운임 − 기사 운임</span><b>${won(t.amount-t.subPay)}</b></div>`:''}</div>`
       +`<div>${t.subTax?`계산서 받음 ${md(t.subTax)}`:'<span class="na">계산서 안 받음</span>'}${t.subCash?` · 예전에 ${won(t.subCash)} 줌`:''}</div></div>`:'';
-    detail=`<div class="detail">${subBlk}${t.client||!t.sub?`<div class="blk"><span class="bl">${t.sub?'원래 화주':'화주'}</span><div class="addr">${t.client?`<b>${esc(t.client)}</b>`:'<span class="na">화주 미입력</span>'}</div>${ctHtml(t.clientPhone,t.clientName)}</div>`:''}`
-      +addrBlk('상차'+(xStops(t,'from').length?' 1':'')+' · '+dayK(t.date),'from',t.from,t.fromAddr,t.fromPhone,t.fromName)
+    detail=`<div class="detail">${subBlk}${t.client||!t.sub?`<div class="blk"><span class="bl">${t.sub?'원래 화주':'화주'}</span><div class="addr">${t.client?`<b>${esc(t.client)}</b>`:'<span class="na">화주 미입력</span>'}</div>${ctHtml(t.clientPhone,t.clientName)}${xpHtml(t,'client')}</div>`:''}`
+      +addrBlk('상차'+(xStops(t,'from').length?' 1':'')+' · '+dayK(t.date),'from',t.from,t.fromAddr,t.fromPhone,t.fromName,xpHtml(t,'from'))
       +xStops(t,'from').map((x,i)=>addrBlk(`상차 ${i+2}`,'from',x.c,x.a,x.p,x.n)).join('')
-      +addrBlk('하차'+(xStops(t,'to').length?' 1':'')+' · '+dayK(t.toDate||t.date),'to',t.to,t.toAddr,t.toPhone,t.toName)
+      +addrBlk('하차'+(xStops(t,'to').length?' 1':'')+' · '+dayK(t.toDate||t.date),'to',t.to,t.toAddr,t.toPhone,t.toName,xpHtml(t,'to'))
       +xStops(t,'to').map((x,i)=>addrBlk(`하차 ${i+2}`,'to',x.c,x.a,x.p,x.n)).join('')
       +(t.gotLog?`<div class="blk"><span class="bl">받은 기록</span><div class="num">${t.gotLog.split(',').filter(Boolean).map(x=>{const[d,a]=x.split(':');return md(d)+' '+won(Number(a))}).join(' · ')}${t.paid?'':`<br><b class="c-due">남은 돈 ${won(left(t))}</b>`}</div></div>`:'')
       +(OFFBY.has(t.id)?`<div class="blk"><span class="bl">맡긴 일로 정리</span><div class="num">${OFFBY.get(t.id).map(x=>`${won(x.a)} (${md(x.s.date)} ${esc(cities(x.s,'from'))}→${esc(cities(x.s,'to'))})`).join('<br>')}${left(t)?`<br><b class="c-due">남은 돈 ${won(left(t))}</b>`:''}</div></div>`:'')
@@ -554,7 +554,7 @@ function renderCal(){
     const nLoad=ts.length, nDrop=trips.filter(t=>unl(t)===ds).length;
     // 다른 날 상차해서 이 날 하차하는 건 (전체 보기에서 작게)
     const later=trips.filter(t=>t.toDate&&t.toDate!==t.date&&t.toDate===ds).length;
-    const paidSum=ts.reduce((s,t)=>s+recv(t),0);
+    const paidSum=ts.reduce((s,t)=>s+recv(t),0), nSub=ts.filter(t=>t.sub).length;
     const dueSum=ts.filter(t=>!isPlan(t)).reduce((s,t)=>s+left(t),0), planSum=ts.filter(isPlan).reduce((s,t)=>s+left(t),0);
     const cls=['day',ds===todayIso?'today':'',ds===calSel?'sel':''].join(' ');
     const wd=(first+d-1)%7, wcls=wd===0?' sun':wd===6?' sat':'';
@@ -562,7 +562,7 @@ function renderCal(){
     const body=calLU==='load'?(nLoad?`<span class="s cnt num"><i class="mk from"></i>${nLoad}</span>`:'')
       :calLU==='unload'?(nDrop?`<span class="s cnt num"><i class="mk to"></i>${nDrop}</span>`:'')
       :`${paidSum?`<span class="s num c-paid">${short(paidSum)}</span>`:''}${dueSum?`<span class="s num c-due">${short(dueSum)}</span>`:''}${planSum?`<span class="s num c-plan">${short(planSum)}</span>`:''}${later?`<span class="s ul num"><i class="mk to"></i>하차${later}</span>`:''}`;
-    h+=`<button type="button" class="${cls}" data-do="day" data-d="${ds}" aria-label="${calM+1}월 ${d}일 상차 ${nLoad}건, 하차 ${nDrop}건, 받은 돈 ${comma(paidSum)}원, 못 받은 돈 ${comma(dueSum)}원"><span class="d num${wcls}">${d}</span>${body}</button>`;
+    h+=`<button type="button" class="${cls}" data-do="day" data-d="${ds}" aria-label="${calM+1}월 ${d}일 상차 ${nLoad}건, 하차 ${nDrop}건, 받은 돈 ${comma(paidSum)}원, 못 받은 돈 ${comma(dueSum)}원${nSub?`, 맡긴 일 ${nSub}건`:''}"><span class="d num${wcls}">${d}</span>${body}${nSub?'<span class="sdot" aria-hidden="true"></span>':''}</button>`;
   }
   $('c-grid').innerHTML=h;
   // 고른 날 목록: [상차] 묶음(이 날 상차하는 건) + [하차] 묶음(이 날 하차하는 건). 같은 날 상·하차는 상차 묶음에만
@@ -1432,7 +1432,7 @@ function setSmTax(tax){
 }
 function openSms(t){
   if(!t)return;
-  smTrip=t; const p=getProfile();
+  smTrip=t; smPhotoClear(); const p=getProfile();
   $('sm-title').textContent=`정산 문자 · ${t.client||'화주 미입력'}`;
   $('sm-to').textContent=t.clientPhone?`받는 사람: ${t.clientName?t.clientName+' ':''}${t.clientPhone}`
     :'화주 연락처가 없어요. [문자 보내기]를 누른 뒤 번호를 넣거나, [복사]해서 카톡으로 보내세요.';
@@ -1456,7 +1456,39 @@ function markSent(){
   t.smsAt=todayIso; if(smTax&&!t.tax)t.tax=todayIso;
   saveTrip(t); render();
 }
-$('sm-send').onclick=()=>{markSent();location.href=`sms:${(smTrip.clientPhone||'').replace(/\D/g,'')}?body=${encodeURIComponent($('sm-text').value)}`};
+// 사진 첨부: 휴대폰 사진은 커서 긴 쪽 1280px · 손실 적게 줄여서 씀 · 보낼 때 휴대폰 공유 창(문자 · 카톡)으로 사진과 글을 함께 보냄
+let smPhoto=null, smPhotoUrl='';
+function smPhotoClear(){smPhoto=null;if(smPhotoUrl)URL.revokeObjectURL(smPhotoUrl);smPhotoUrl='';$('sm-img').removeAttribute('src');$('sm-thumb').hidden=true;smPhotoUi()}
+function smPhotoUi(){$('sm-send').textContent=smPhoto?'사진 붙여서 보내기':'문자 보내기'}
+async function shrinkPhoto(file){
+  const url=URL.createObjectURL(file);
+  try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
+    const k=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight)), c=document.createElement('canvas');
+    c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));if(!blob)throw new Error('blob');
+    return new File([blob],`정산_${todayIso}.jpg`,{type:'image/jpeg'})}
+  finally{URL.revokeObjectURL(url)}
+}
+$('sm-photo').onclick=()=>$('sm-file').click();
+$('sm-file').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+  $('sm-photohint').textContent='사진을 줄이는 중이에요…';
+  try{smPhoto=await shrinkPhoto(f)}catch(_){smPhoto=null;$('sm-photohint').textContent='사진을 불러오지 못했어요. 다른 사진을 골라 주세요.';return}
+  if(smPhotoUrl)URL.revokeObjectURL(smPhotoUrl);smPhotoUrl=URL.createObjectURL(smPhoto);
+  $('sm-img').src=smPhotoUrl;$('sm-thumb').hidden=false;$('sm-photohint').textContent='사진을 붙였어요. 문자 · 카톡을 골라 보내세요.';smPhotoUi()});
+$('sm-photodel').onclick=()=>{smPhotoClear();$('sm-photohint').textContent='인수증 사진을 함께 보낼 수 있어요'};
+function downloadPhoto(file){const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
+$('sm-send').onclick=async()=>{
+  const text=$('sm-text').value, tel=(smTrip.clientPhone||'').replace(/\D/g,'');
+  if(smPhoto){
+    if(navigator.canShare&&navigator.canShare({files:[smPhoto]})){
+      try{await navigator.share({files:[smPhoto],text,title:'정산 문자'});markSent();$('smsheet').hidden=true;popOverlay('sms');toast('보냈어요 · 보낸 날을 기록했어요');return}
+      catch(err){if(err&&err.name==='AbortError')return}
+    }
+    // 사진을 함께 보낼 수 없는 휴대폰: 사진은 파일로 저장하고, 문자 앱은 글만 채워서 엶
+    downloadPhoto(smPhoto);toast('사진을 "다운로드" 폴더에 저장했어요 · 문자에서 사진을 첨부해 주세요');
+  }
+  markSent();location.href=`sms:${tel}?body=${encodeURIComponent(text)}`;
+};
 $('sm-copy').onclick=async()=>{
   const ta=$('sm-text'); let ok=false;
   try{await navigator.clipboard.writeText(ta.value);ok=true}catch(_){}
@@ -1624,6 +1656,8 @@ document.addEventListener('click',e=>{
   if(ced){startCostEdit(store.get(ced.dataset.id));return}
   const um=e.target.closest('[data-umode]'); if(um){uMode=um.dataset.umode;ls.set('uMode',uMode);openId=payingId=null;$('u-search').value='';renderUnpaid();window.scrollTo(0,0);return}
   const jb=e.target.closest('[data-job]'); if(jb){setJob(jb.dataset.job);saveDraft();return}
+  const ap=e.target.closest('[data-addphone]'); if(ap){const k=ap.dataset.addphone;$('f-xp-'+k).insertAdjacentHTML('beforeend',xpRow(k));$('f-xp-'+k).lastElementChild.querySelector('.xpn').focus();saveDraft();return}
+  const xd=e.target.closest('[data-xpdel]'); if(xd){xd.closest('.xph').remove();saveDraft();return}
   const kd=e.target.closest('[data-fkind]');
   if(kd){setKind(kd.dataset.fkind);return}
   const ct=e.target.closest('[data-cat]');
@@ -1823,7 +1857,7 @@ function renderXPlaces(el){const q=sel=>el.querySelector(sel), l=placesFor(q('.x
   q('.xpl').innerHTML=l.map((o,i)=>`<button type="button" data-xplace="${i}" aria-pressed="${[o.addr,o.name,o.phone].join('|')===cur}">${esc([o.addr,o.name,o.phone].filter(Boolean).join(' · '))}</button>`).join('');
   el.querySelectorAll('[data-xfill]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.xfill===q('.xc').value.trim()))}
 $('f').addEventListener('input',e=>{if(e.target.classList.contains('xc'))renderXPlaces(e.target.closest('.xstop'))});
-$('f').addEventListener('input',e=>{if(e.target.classList.contains('xp'))e.target.value=fmtPhone(e.target.value)});
+$('f').addEventListener('input',e=>{if(e.target.classList.contains('xp')||e.target.classList.contains('xpp'))e.target.value=fmtPhone(e.target.value)});
 // 맡긴 일: 칸 제목만 바뀜 (화주 → 기사 · 운임 → 기사 운임 · 계산서 → 계산서 받음) · 받았어요 · 수수료는 숨김 · 원래 화주 · 운임은 더보기 안에
 let formJob='own';
 function setJob(j){formJob=j==='sub'?'sub':'own';const sub=formJob==='sub';
@@ -1843,7 +1877,7 @@ const readForm0=()=>({src:srcValue(),date:$('f-date').value,toDate:$('f-todate')
   fromAddr:$('f-fromaddr').value.trim(),toAddr:$('f-toaddr').value.trim(),payType:formPt,client:$('f-client').value.trim(),
   clientPhone:$('f-clientphone').value.trim(),fromPhone:$('f-fromphone').value.trim(),toPhone:$('f-tophone').value.trim(),
   clientName:$('f-clientname').value.trim(),fromName:$('f-fromname').value.trim(),toName:$('f-toname').value.trim(),
-  amount:Number($('f-amt').value.replace(/\D/g,'')),fee:Number($('f-fee').value.replace(/\D/g,''))||0,memo:$('f-memo').value.trim(),stops:(l=>l.length?JSON.stringify(l):'')(readStops().filter(x=>x.c))});
+  amount:Number($('f-amt').value.replace(/\D/g,'')),fee:Number($('f-fee').value.replace(/\D/g,''))||0,memo:$('f-memo').value.trim(),stops:(l=>l.length?JSON.stringify(l):'')(readStops().filter(x=>x.c)),extra:(o=>xpHas(o)?JSON.stringify(o):'')(xpData())});
 const readForm=()=>{const f=readForm0();
   if(formJob!=='sub')return {...f,sub:'',subPhone:'',subPay:0};
   // 맡긴 일: 기사 칸 → sub, 기사 운임 → subPay, 원래 화주 · 운임 → client · amount (원래 화주 연락처는 고칠 때 그대로 둠)
@@ -1952,7 +1986,17 @@ function setTextSize(z){
 setTextSize(ls.get('textSize')||'');
 setSrcMark(srcMark);
 setLate(lateDays);
-function resetForm(keepDraft){if(editingId!==null&&!keepDraft)ls.set('draftEdit','');editingId=null;$('f').reset();$('f-date').value=todayIso;$('f-err').textContent='';setPt('인수증');setSrc('');$('f-more').open=false;$('f-todmore').open=false;$('f-orig').open=false;setJob(formKind==='sub'?'sub':'own');setMode(false);showDraftNote('');renderStops([]);paintTod();renderPlaces('from');renderPlaces('to');renderCPast()}
+// 추가 연락처: + 연락처 추가 → 담당자 · 연락처 한 쌍 · [빼기]로 지움 (extra = {client:[{n,p}], from:[…], to:[…]})
+function xpRow(k,n,p){return `<div class="xph"><div class="contact"><input type="text" class="xpn" placeholder="담당자 이름" aria-label="추가 담당자 이름" value="${esc(n||'')}"><input type="tel" class="xpp phone" inputmode="tel" placeholder="추가 연락처" aria-label="추가 연락처" value="${esc(p||'')}"></div><button type="button" class="xpdel" data-xpdel>빼기</button></div>`}
+function xpRead(k){return [...document.querySelectorAll('#f-xp-'+k+' .xph')].map(r=>({n:r.querySelector('.xpn').value.trim(),p:r.querySelector('.xpp').value.trim()})).filter(x=>x.n||x.p)}
+// 맡긴 일이면 상차·하차 쪽은 저장하지 않음 (그 칸은 숨겨져 있음)
+function xpData(all){const o={client:xpRead('client')};if(all||formJob!=='sub'){o.from=xpRead('from');o.to=xpRead('to')}return o}
+function xpHas(o){return !!o&&Object.values(o).some(a=>a&&a.length)}
+function setXp(o){o=o||{};['client','from','to'].forEach(k=>{$('f-xp-'+k).innerHTML=(o[k]||[]).map(x=>xpRow(k,x.n,x.p)).join('')})}
+function parseXp(s){try{return JSON.parse(s||'{}')||{}}catch(_){return {}}}
+// 자세히 화면: 추가 연락처도 전화 · 번호 복사와 함께
+function xpHtml(t,k){return (parseXp(t.extra)[k]||[]).map(x=>ctHtml(x.p,x.n)).join('')}
+function resetForm(keepDraft){if(editingId!==null&&!keepDraft)ls.set('draftEdit','');editingId=null;$('f').reset();$('f-date').value=todayIso;$('f-err').textContent='';setPt('인수증');setSrc('');$('f-more').open=false;$('f-todmore').open=false;$('f-orig').open=false;setJob(formKind==='sub'?'sub':'own');setMode(false);showDraftNote('');renderStops([]);setXp({});paintTod();renderPlaces('from');renderPlaces('to');renderCPast()}
 // 하차일 [같은 날 · 다음 날 · 모레] 중 지금 값에 맞는 버튼 표시 (비어 있으면 같은 날)
 // 하차일은 [+ 하차일]을 눌러야 펼쳐짐 · 날짜가 있으면(수정 · 또 등록 · 적던 것) 펼쳐서 보여줌
 function paintTod(){const d=$('f-date').value,v=$('f-todate').value,n=v&&d?Math.round((parseD(v)-parseD(d))/86400000):0;
@@ -1967,18 +2011,18 @@ function syncMore(){if($('f-fee').value.trim())$('f-more').open=true}
 // draftNew: 새로 적던 것 (저장하거나 [새로 쓰기]를 누를 때까지) · draftEdit: 고치던 것 (수정 저장·취소하면 지움)
 const F_IDS=['f-oclient','f-oamt','f-date','f-todate','f-client','f-clientname','f-clientphone','f-from','f-fromaddr','f-fromname','f-fromphone','f-to','f-toaddr','f-toname','f-tophone','f-amt','f-fee','f-memo'];
 const readDraft=k=>{try{return JSON.parse(ls.get(k)||'null')}catch(_){return null}};
-function formSnap(){const v={};F_IDS.forEach(id=>v[id]=$(id).value);return {v,job:formJob,stops:readStops(true),src:srcValue(),pt:formPt,paid:$('f-paidnow').checked,tax:$('f-taxnow').checked,more:$('f-more').open}}
+function formSnap(){const v={};F_IDS.forEach(id=>v[id]=$(id).value);return {v,job:formJob,xp:xpData(true),stops:readStops(true),src:srcValue(),pt:formPt,paid:$('f-paidnow').checked,tax:$('f-taxnow').checked,more:$('f-more').open}}
 function saveDraft(){
   if(view!=='add'||formKind==='cost')return;
   if(editingId!==null){ls.set('draftEdit',JSON.stringify({id:editingId,back:backView,orig:editOrig,...formSnap()}));return}
-  const s=formSnap(), blank=F_IDS.every(id=>id==='f-date'||!s.v[id].trim())&&!readStops().length&&s.pt==='인수증'&&!s.paid&&!s.tax&&!s.src;
+  const s=formSnap(), blank=F_IDS.every(id=>id==='f-date'||!s.v[id].trim())&&!readStops().length&&!xpHas(s.xp)&&s.pt==='인수증'&&!s.paid&&!s.tax&&!s.src;
   ls.set(draftKey(),blank?'':JSON.stringify(s));
 }
-function fillSnap(s){F_IDS.forEach(id=>{if(typeof s.v[id]==='string')$(id).value=s.v[id]});setJob(formKind==='sub'?'sub':'own');if($('f-oclient').value||$('f-oamt').value)$('f-orig').open=true;renderStops(s.stops||[]);setPt(s.pt||'인수증');setSrc(s.src||'');$('f-paidnow').checked=!!s.paid;$('f-taxnow').checked=!!s.tax;$('f-more').open=!!s.more;syncMore();paintTod();renderPlaces('from');renderPlaces('to');renderCPast()}
+function fillSnap(s){F_IDS.forEach(id=>{if(typeof s.v[id]==='string')$(id).value=s.v[id]});setJob(formKind==='sub'?'sub':'own');if($('f-oclient').value||$('f-oamt').value)$('f-orig').open=true;renderStops(s.stops||[]);setXp(s.xp);setPt(s.pt||'인수증');setSrc(s.src||'');$('f-paidnow').checked=!!s.paid;$('f-taxnow').checked=!!s.tax;$('f-more').open=!!s.more;syncMore();paintTod();renderPlaces('from');renderPlaces('to');renderCPast()}
 function showDraftNote(msg,canDiscard){$('f-draftmsg').textContent=msg;$('f-discard').hidden=!canDiscard;$('f-draft').hidden=!msg||formKind==='cost'}
 function loadDraftNew(){const s=readDraft(draftKey());if(s&&s.v){fillSnap(s);showDraftNote('적던 내용을 불러왔어요.',true)}}
 // 고친 게 있는지 비교할 때 쓰는 값 (더보기 펼침 여부는 빼고)
-const snapKey=s=>JSON.stringify([s.v,s.job||'own',s.pt,s.paid,!!s.tax,s.src||'',(s.stops||[]).filter(x=>x.c||x.a||x.n||x.p)]);
+const snapKey=s=>JSON.stringify([s.v,s.job||'own',s.xp||{},s.pt,s.paid,!!s.tax,s.src||'',(s.stops||[]).filter(x=>x.c||x.a||x.n||x.p)]);
 let editOrig='';
 // 수정하다가 [수정 저장]·[수정 취소] 없이 나가면(탭 이동·뒤로 버튼) 고친 내용을 보관하고 돌아갈지 물어봄
 function leaveEdit(){
@@ -2039,7 +2083,7 @@ function fillTrip(t){
     $('f-client').value=t.sub; $('f-clientphone').value=t.subPhone||''; $('f-clientname').value=''; $('f-amt').value=comma(t.subPay); $('f-fee').value='';
     $('f-oclient').value=t.client||''; $('f-oamt').value=t.amount?comma(t.amount):''; setJob('sub'); $('f-orig').open=!!(t.client||t.amount);
   } else setJob('own');
-  renderStops(stopsOf(t)); paintTod(); renderPlaces('from'); renderPlaces('to'); renderCPast();
+  renderStops(stopsOf(t)); setXp(parseXp(t.extra)); paintTod(); renderPlaces('from'); renderPlaces('to'); renderCPast();
 }
 // 등록할 때 전에 적었던 화주면 한 줄로: 받음 몇 건 · 못 받음 몇 건(남은 돈) · [자세히]
 function renderCPast(){
