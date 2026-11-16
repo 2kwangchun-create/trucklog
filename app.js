@@ -166,14 +166,50 @@ function mergeIncoming(r){
   if(cur&&(cur.updatedAt||0)>=(Number(r.updatedAt)||0))return null;
   const t=normalize(r);store.set(t.id,t);return t;
 }
-async function saveTrips(list){
+// 최근 작업: 저장할 때마다 결과를 남김 (이 휴대폰에만 기억 · 최근 30건)
+let actLog=(()=>{try{return JSON.parse(ls.get('actLog')||'[]')||[]}catch(_){return []}})();
+function actSave(){try{ls.set('actLog',JSON.stringify(actLog))}catch(_){}}
+function actDesc(t){
+  if(t.kind==='profile')return '내 정보';
+  if(t.kind==='cost')return `지출 · ${t.cat==='기사'?'맡긴 일':t.cat||'기타'} ${comma(t.amount)}원`;
+  if(t.kind==='pay')return `기사에게 돈 줌 · ${t.client||''} ${comma(t.amount)}원`;
+  if(t.sub)return `맡긴 일 · ${t.sub} ${comma(t.subPay)}원`;
+  return `운행 · ${t.from||''}→${t.to||''} ${comma(t.amount)}원`;
+}
+function recordActs(list,before,localOk){
   const now=Date.now();
+  const items=list.length>5?[{id:'',what:'저장',desc:`여러 건 ${list.length}건`}]
+    :list.map(t=>{const b=before.get(t.id);return {id:t.id,what:t.deleted?'지움':!b?'새로 저장':'고침',desc:actDesc(t)}});
+  const acts=items.map((x,i)=>({...x,key:now+'-'+i,at:now,local:localOk,cloud:'off'}));
+  actLog=[...acts,...actLog].slice(0,30); actSave();
+  return acts;
+}
+function actCloud(acts,status){acts.forEach(a=>a.cloud=status);actSave();renderActs()}
+function renderActs(){
+  const el=$('s-acts'); if(!el)return;
+  const L=actLog.slice(0,20);
+  if(!L.length){el.innerHTML='<p class="hint">아직 저장한 기록이 없어요. 운행이나 지출을 저장하면 여기에 결과가 나와요.</p>';return}
+  const bad=L.filter(x=>!x.local||x.cloud==='fail').length, wait=L.filter(x=>x.cloud==='wait').length;
+  const top=bad?`<p class="errline">확인이 필요한 작업 ${bad}건 · 빨간 항목은 [다시 올리기]를 눌러 주세요.</p>`
+    :wait?`<p class="hint">인터넷이 연결되면 ${wait}건이 클라우드에 올라가요. 휴대폰에는 모두 저장돼 있어요.</p>`
+    :`<p class="okline"><span class="dot-ok"></span><b>최근 ${L.length}건 모두 잘 저장됐어요.</b></p>`;
+  const cl={ok:['c-paid','✓'],wait:['cdot','올리는 중'],off:['cdot','꺼짐 (로그인하면 함께 올라가요)'],fail:['c-due','✗ 실패']};
+  el.innerHTML=top+'<div class="actlist">'+L.map(x=>{const isBad=!x.local||x.cloud==='fail', c=cl[x.cloud]||cl.off;
+    return `<div class="act${isBad?' bad':''}"><div class="ah"><span class="num">${fmtDT(x.at)}</span><b>${esc(x.what)}</b><span>${esc(x.desc)}</span></div>`
+      +`<div class="as"><span class="${x.local?'c-paid':'c-due'}">휴대폰 ${x.local?'✓':'✗ 저장 실패'}</span><span class="${c[0]}">클라우드 ${c[1]}</span>${isBad&&x.id?`<button type="button" class="btn ghost small" data-actretry="${esc(x.key)}">다시 올리기</button>`:''}</div></div>`}).join('')+'</div>';
+}
+async function saveTrips(list){
+  const now=Date.now(), before=new Map(list.map(t=>[t.id,store.get(t.id)]));
   list.forEach(t=>{t.updatedAt=now;store.set(t.id,t)});
   rebuild();
   ls.set('lastChange',String(now));
+  let localOk=true;
   try{await DB.putMany(list);ls.set('lastLocalSave',String(Date.now()));ls.set('localSaveErr','')}
-  catch(e){ls.set('localSaveErr',String(Date.now()));toast('휴대폰에 저장하지 못했어요. 저장 공간을 확인해 주세요.')}
-  Cloud.pushMany(list);
+  catch(e){localOk=false;ls.set('localSaveErr',String(Date.now()));toast('휴대폰에 저장하지 못했어요. 저장 공간을 확인해 주세요.')}
+  const acts=recordActs(list,before,localOk);
+  const cp=Cloud.pushMany(list);
+  if(!cp)actCloud(acts,'off');
+  else{actCloud(acts,'wait');cp.then(ok=>actCloud(acts,ok?'ok':'fail'))}
   renderSettings();
 }
 const saveTrip=t=>saveTrips([t]);
@@ -763,12 +799,6 @@ function topVals(key){const c={};trips.forEach(t=>{const age=Math.max(0,daysSinc
   return Object.keys(c).sort((a,b)=>c[b]-c[a]).slice(0,6)}
 // 사람 이름: 화주 · 기사를 한 목록으로 (같은 사람이 화주도 되고 기사도 됨)
 function topPeople(){const c={};trips.forEach(t=>{const w=Math.pow(0.5,Math.max(0,daysSince(t.date))/14);[t.client,t.sub].forEach(v=>{if(v)c[v]=(c[v]||0)+w})});return Object.keys(c).sort((a,b)=>c[b]-c[a]).slice(0,6)}
-function renderRecent(){
-  const top=k=>k==='client'?topPeople():topVals(k);
-  [['from','r-from','f-from'],['to','r-to','f-to'],['client','r-client','f-client']].forEach(([k,box,inp])=>{
-    $(box).innerHTML=top(k).map(v=>`<button type="button" data-fill="${inp}" data-v="${esc(v)}">${esc(v)}</button>`).join('');
-  });
-}
 
 // ---------- 설정·백업 ----------
 const fmtDT=ms=>{const d=new Date(ms);return `${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
@@ -844,6 +874,7 @@ function renderSettings(){
     :!navigator.onLine?bad('클라우드',`인터넷 연결을 기다리는 중${Cloud.inflight?` · ${Cloud.inflight}건 대기`:''} (연결되면 자동으로 올라가요)`)
     :Cloud.inflight||Cloud.pending?`<b>클라우드</b> 올리는 중…${Cloud.inflight?` (${Cloud.inflight}건)`:''}`
     :Cloud.lastSync?ok('클라우드','모두 올라감'+(lCloud?` · ${fmtDT(lCloud)}`:'')):`<b>클라우드</b> 맞추는 중…`;
+  renderActs();
   $('s-stats').innerHTML+=`<span class="autosave">자동 저장<br>${phone}<br>${cloud}</span>`;
 }
 
@@ -1106,6 +1137,7 @@ const Cloud={
   fullResync(){if(!this.user||this.fullBusy)return;this.forceFull=true;this.manualFull=true;this.onUser(this.user)},
   pushMany(list){
     if(!this.col||!list.length)return;
+    const ps=[];
     for(let i=0;i<list.length;i+=400){
       const b=this.fs.batch();
       const part=list.slice(i,i+400);
@@ -1114,11 +1146,12 @@ const Cloud={
       // 인터넷이 없으면 commit은 연결될 때까지 기다림 → inflight가 "아직 안 올라간 건수"
       this.inflight+=part.length;
       const uid=this.user&&this.user.uid, top=Math.max(...part.map(t=>t.updatedAt||0));
-      b.commit().then(()=>{ls.set('lastCloudSave',String(Date.now()));
+      ps.push(b.commit().then(()=>{ls.set('lastCloudSave',String(Date.now()));
         // 맞춘 뒤에 올린 것은 다음에 다시 올리지 않게 표시
-        if(this.reconciled&&this.user&&this.user.uid===uid&&top>(this.syncInfo().upTo||0))this.setSync({upTo:top})},e=>this.fail(e))
-        .finally(()=>{this.inflight-=part.length;renderSettings()});
+        if(this.reconciled&&this.user&&this.user.uid===uid&&top>(this.syncInfo().upTo||0))this.setSync({upTo:top});return true},e=>{this.fail(e);return false})
+        .finally(()=>{this.inflight-=part.length;renderSettings()}));
     }
+    return Promise.all(ps).then(rs=>rs.every(Boolean));
   },
   async signIn(){
     this.lastErr='';
@@ -1577,7 +1610,7 @@ function render(){
   VIEWS.forEach(v=>$('v-'+v).hidden=v!==view);
   document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===view));
   if(view==='unpaid')renderUnpaid(); else if(view==='cal')renderCal(); else if(view==='ledger')renderLedger();
-  else if(view==='add'){renderRecent();if(formKind==='cost')renderCostRecent()} else renderSettings();
+  else if(view==='add'){if(formKind==='cost')renderCostRecent()} else renderSettings();
 }
 let undoFn=null,toastTimer=null;
 function toast(msg,undo){
@@ -1641,6 +1674,7 @@ document.addEventListener('click',e=>{
     if(row){e.preventDefault();const id=row.dataset.id;sel.has(id)?sel.delete(id):sel.add(id);refreshSel();return}}
   if(e.target.closest('a[href^="tel:"]'))return; // 전화 앱 키패드로 번호만 넘김
   const gv=e.target.closest('[data-gv]'); if(gv){openGive(gv.dataset.gv);return}
+  const ar=e.target.closest('[data-actretry]'); if(ar){const a=actLog.find(x=>x.key===ar.dataset.actretry);const r=a&&store.get(a.id);if(!r){toast('그 기록을 찾을 수 없어요');return}saveTrips([r]);toast('다시 저장했어요');return}
   const gd=e.target.closest('[data-gvdel]'); if(gd){const p=store.get(gd.dataset.gvdel);if(p){removeTrip(p);if(!$('clsheet').hidden)renderClient();render();toast(`준 돈 ${won(p.amount)} 기록을 지웠어요`,()=>{restoreTrip(p);if(!$('clsheet').hidden)renderClient();render()})}return}
   const cp=e.target.closest('[data-copy]');
   if(cp){const v=cp.dataset.copy;

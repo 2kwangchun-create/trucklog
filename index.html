@@ -157,6 +157,17 @@ html[data-text="l"] .titlebtn.long{font-size:17px}.todaybtn{padding:0 10px}
 /* 남은 돈 › 기사: 사람마다 남은 돈 하나 */
 .drvrow{display:grid;grid-template-columns:1fr auto;gap:3px 10px;align-items:center;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:12px 14px;margin-top:8px;font:inherit;color:var(--fg);cursor:pointer}
 .drvrow b{font-size:17px}
+/* 최근 작업 확인 */
+.actlist{display:flex;flex-direction:column;margin-top:6px}
+.act{padding:10px 0;border-top:1px solid var(--line)}
+.act:first-child{border-top:0}
+.act.bad{background:var(--late-soft);border-radius:10px;padding:10px;margin:6px 0;border-top:0}
+.act .ah{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;font-size:14px}
+.act .ah b{font-size:15px}
+.act .ah>span:last-child{color:var(--muted);font-size:13px;width:100%}
+.act .as{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:13px;font-weight:700;margin-top:4px}
+.act .as .btn{min-height:32px;padding:4px 12px;font-size:13px}
+.act .as .cdot{color:var(--muted)}
 .drvrow .bal{font-size:17px;font-weight:800;white-space:nowrap}
 .drvrow .bal small{display:block;font-size:12px;font-weight:600;text-align:right;opacity:.8}
 .drvrow>small{grid-column:1/-1;font-size:13px;color:var(--muted)}
@@ -1026,14 +1037,14 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
         </div>
         <div class="srcetc" id="f-srcetc" hidden><input type="text" id="f-srctext" placeholder="어떤 콜인지 적어 주세요 (예: 화물맨)" aria-label="기타 콜 이름"><div class="recent" id="r-src"></div></div></div>
       <div class="card field"><label for="f-date">상차일 <em>*</em></label><input type="date" id="f-date"></div>
-      <div class="card field"><label for="f-client" id="f-clientlbl">화주 / 거래처</label><input type="text" id="f-client" placeholder="예: 대한물류"><div class="cpast" id="f-cpast" hidden></div><div class="recent" id="r-client"></div>
+      <div class="card field"><label for="f-client" id="f-clientlbl">화주 / 거래처</label><input type="text" id="f-client" placeholder="예: 대한물류"><div class="cpast" id="f-cpast" hidden></div>
         <div class="contact"><input type="text" id="f-clientname" placeholder="담당자 이름" aria-label="화주 담당자 이름"><input type="tel" id="f-clientphone" class="phone" inputmode="tel" placeholder="연락처 (010-1234-5678)" aria-label="화주 연락처"></div><div class="xpbox" id="f-xp-client"></div><button type="button" class="addphone" data-addphone="client">+ 연락처 추가</button></div>
-      <div class="card field"><label for="f-from"><i class="mk from"></i>상차지 <em>*</em></label><input type="text" id="f-from" placeholder="시·군 (예: 평택)"><div class="recent" id="r-from"></div><div class="places" id="pl-from"></div>
+      <div class="card field"><label for="f-from"><i class="mk from"></i>상차지 <em>*</em></label><input type="text" id="f-from" placeholder="시·군 (예: 평택)"><div class="places" id="pl-from"></div>
         <input type="text" id="f-fromaddr" class="addrin" placeholder="상세주소 (예: 포승읍 평택항로 156, 2창고)" aria-label="상차지 상세주소">
         <div class="contact"><input type="text" id="f-fromname" placeholder="상차 담당자" aria-label="상차지 담당자 이름"><input type="tel" id="f-fromphone" class="phone" inputmode="tel" placeholder="상차지 연락처" aria-label="상차지 연락처"></div><div class="xpbox phx" id="f-xp-from"></div><button type="button" class="addphone phx" data-addphone="from">+ 연락처 추가</button>
         <div class="xstops" id="f-xfrom"></div><button type="button" class="addstop" data-addstop="from"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>상차지 추가</button></div>
       <div class="flow" aria-hidden="true"><span><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></span></div>
-      <div class="card field"><label for="f-to"><i class="mk to"></i>하차지 <em>*</em></label><input type="text" id="f-to" placeholder="시·군 (예: 대전)"><div class="recent" id="r-to"></div><div class="places" id="pl-to"></div>
+      <div class="card field"><label for="f-to"><i class="mk to"></i>하차지 <em>*</em></label><input type="text" id="f-to" placeholder="시·군 (예: 대전)"><div class="places" id="pl-to"></div>
         <input type="text" id="f-toaddr" class="addrin" placeholder="상세주소 (예: 대덕구 대화로 100)" aria-label="하차지 상세주소">
         <div class="contact"><input type="text" id="f-toname" placeholder="하차 담당자" aria-label="하차지 담당자 이름"><input type="tel" id="f-tophone" class="phone" inputmode="tel" placeholder="하차지 연락처" aria-label="하차지 연락처"></div><div class="xpbox phx" id="f-xp-to"></div><button type="button" class="addphone phx" data-addphone="to">+ 연락처 추가</button>
         <div class="xstops" id="f-xto"></div><button type="button" class="addstop" data-addstop="to"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>하차지 추가</button>
@@ -1133,6 +1144,8 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
     <div class="importbox" id="s-importbox" hidden></div>
     <div class="gt">저장 현황</div>
     <div class="card"><p id="s-stats" class="hint"></p></div>
+    <div class="gt">최근 작업 확인</div>
+    <div class="card" id="s-acts"></div>
     <div class="gt">업데이트 내용</div>
     <div class="card chgs" id="s-changes"></div>
     <p class="ver">아빠장부 1.17.1</p>
