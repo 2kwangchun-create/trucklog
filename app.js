@@ -143,8 +143,8 @@ const DB={
 // 모든 기록(삭제 표시 포함)은 store, 화면에 쓰는 살아있는 운행은 trips, 지출(kind:'cost')은 costs
 // 지출도 같은 저장소·클라우드(trips 컬렉션)에 함께 넣어 동기화·백업을 그대로 씀
 const store=new Map();
-let trips=[], costs=[], pays=[]; // pays: 기사에게 준 돈 (kind 'pay' · client=사람 · amount)
-function rebuild(){const live=[...store.values()].filter(t=>!t.deleted);trips=live.filter(t=>!t.kind||t.kind==='trip');costs=live.filter(t=>t.kind==='cost');pays=live.filter(t=>t.kind==='pay');buildOffsets();if(!migBusy&&typeof needMig==='function'&&needMig())setTimeout(migrateSubs,300)}
+let trips=[], costs=[], pays=[], people=[]; // pays: 기사에게 준 돈 (kind 'pay' · client=사람 · amount) · people: 거래처 (kind 'person' · client=이름 · per)
+function rebuild(){const live=[...store.values()].filter(t=>!t.deleted);trips=live.filter(t=>!t.kind||t.kind==='trip');costs=live.filter(t=>t.kind==='cost');pays=live.filter(t=>t.kind==='pay');people=live.filter(t=>t.kind==='person');buildPeople();buildOffsets();if(!migBusy&&typeof needMig==='function'&&needMig())setTimeout(migrateSubs,300);schedPeopleMig()}
 const STR=['date','client','clientName','clientPhone','from','fromAddr','fromName','fromPhone','to','toAddr','toName','toPhone','payType','memo','kind','cat','src','smsAt','tax','toDate','loadedAt','unloadedAt','gotLog','stops','sub','subPhone','subPaid','subTax','link','stopAt','settled','extra'];
 function normalize(r){
   const t={id:String(r.id),createdAt:Number(r.createdAt)||Number(r.updatedAt)||Date.now(),updatedAt:Number(r.updatedAt)||0,deleted:!!r.deleted,
@@ -152,8 +152,14 @@ function normalize(r){
   STR.forEach(k=>t[k]=r[k]==null?'':String(r[k]));
   if(!t.payType&&!t.kind)t.payType='인수증';
   if(t.kind==='profile'){const p=r.prof||{};t.prof={};PROF.forEach(k=>t.prof[k]=p[k]==null?'':String(p[k]))}
+  if(t.kind==='person'){const p=r.per||{};t.per={};PER.forEach(k=>t.per[k]=p[k]==null?'':String(p[k]))}
   return t;
 }
+// 거래처: kind 'person' 기록 하나에 한 사람 (client=이름) · 운행과 같은 저장소 · 클라우드로 함께 동기화 · 백업
+// tags 'client,driver' (화주 · 기사, 둘 다 가능 — 먼저 보여 주는 순서로만 씀) · phones 추가 연락처 [{n,p}] · from · to 자주 가는 상차지 · 하차지(쉼표)
+// hidden: 목록에서 숨긴 날 (진짜 삭제 deleted와 다름 · 장부 · 기록은 그대로)
+// 계좌(은행 · 계좌번호 · 예금주)는 이 기록에 넣지 않음 → 클라우드에 안 올라감 (아래 Acct, 이 휴대폰에만)
+const PER=['tags','phone','phones','manager','memo','bizNo','taxEmail','from','to','carNo','carType','hidden'];
 // 내 정보(차량 번호·전화·계좌): id 'profile' 기록 하나로 클라우드에 함께 저장해 다른 휴대폰·새 휴대폰에서도 그대로 씀.
 // deleted:true로 두는 건 예전 버전 앱이 운행 기록으로 착각해 목록에 띄우지 않게 하려는 것 (지우면 안 됨)
 const PROF=['carNo','name','phone','bank','account','holder'];
@@ -173,6 +179,7 @@ function actDesc(t){
   if(t.kind==='profile')return '내 정보';
   if(t.kind==='cost')return `지출 · ${t.cat==='기사'?'맡긴 일':t.cat||'기타'} ${comma(t.amount)}원`;
   if(t.kind==='pay')return `기사에게 돈 줌 · ${t.client||''} ${comma(t.amount)}원`;
+  if(t.kind==='person')return `거래처 · ${t.client||''}`;
   if(t.sub)return `맡긴 일 · ${t.sub} ${comma(t.subPay)}원`;
   return `운행 · ${t.from||''}→${t.to||''} ${comma(t.amount)}원`;
 }
@@ -260,6 +267,65 @@ const done=t=>t.amount>0&&left(t)===0;   // 받음 (현금 · 맡긴 일로 정�
 const owes=t=>left(t)>0;                 // 아직 받을 돈이 있음
 // 한 사람의 남은 돈: + 받을 돈 · − 줄 돈
 const personBal=name=>{const k=pkey(name);return trips.filter(t=>pkey(t.client)===k).reduce((a,t)=>a+left(t),0)-(PLEFT.get(k)||0)+(PEXTRA.get(k)||0)};
+
+// ---------- 거래처 ----------
+// PBY: 이름 → 거래처 (같은 이름이 둘이면 먼저 만든 것 · 다른 휴대폰에서 같은 사람을 따로 만든 경우)
+var PBY=new Map();
+function buildPeople(){PBY=new Map();[...people].sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)).forEach(p=>{const k=pkey(p.client);if(k&&!PBY.has(k))PBY.set(k,p)})}
+const personOf=name=>PBY.get(pkey(name))||null;
+const tagsOf=p=>String(p&&p.per.tags||'').split(',').filter(Boolean);
+const hasTag=(p,g)=>tagsOf(p).includes(g);
+const shownPeople=()=>[...PBY.values()].filter(p=>!p.per.hidden);
+const parseJ=(s,d)=>{try{return JSON.parse(s||'')||d}catch(_){return d}};
+// 비슷한 이름: 띄어쓰기 · ㈜ · (주) · 주식회사 · (유) 차이만 있는 이름 (자동으로 합치지 않고 [합치기]만 보여 줌)
+const simKey=s=>pkey(s).replace(/\s+|㈜|\(주\)|\(유\)|주식회사|유한회사/g,'').toLowerCase();
+function similarPairs(){const m=new Map();shownPeople().forEach(p=>{const k=simKey(p.client);if(!k)return;if(!m.has(k))m.set(k,[]);m.get(k).push(p)});return [...m.values()].filter(l=>l.length>1)}
+// 이 사람 이름이 들어간 기록: 화주인 운행 · 기사인 맡긴 일 · 준 돈
+const namedRecs=name=>{const k=pkey(name);return trips.concat(pays).filter(t=>pkey(t.client)===k||pkey(t.sub)===k)};
+// 이름 바꾸기 · 합치기: 그 사람의 모든 기록에서 이름을 바꿈 (전화는 예전 전화와 같거나 비어 있던 기록만 새 전화로)
+function renameRecs(oldName,newName,oldPhone,newPhone){const k=pkey(oldName),out=[];
+  namedRecs(oldName).forEach(t=>{
+    if(pkey(t.client)===k){t.client=newName;if(t.kind!=='pay'&&newPhone!==undefined&&(!t.clientPhone||t.clientPhone===oldPhone))t.clientPhone=newPhone}
+    if(pkey(t.sub)===k){t.sub=newName;if(newPhone!==undefined&&(!t.subPhone||t.subPhone===oldPhone))t.subPhone=newPhone}
+    out.push(t)});
+  return out}
+
+// 계좌: 이 휴대폰에만 (localStorage 'pacct' = {거래처 id: {bank, account, holder}}) · 백업 파일에는 들어감 · 엑셀 · 클라우드에는 안 들어감
+const Acct={
+  all(){return parseJ(ls.get('pacct'),{})},
+  get(id){return this.all()[id]||{}},
+  set(id,a){const m=this.all();if(a&&(a.bank||a.account||a.holder))m[id]={bank:a.bank||'',account:a.account||'',holder:a.holder||''};else delete m[id];ls.set('pacct',JSON.stringify(m))},
+  // 백업 파일에서: 이 휴대폰에 없는 것만 채움 (휴대폰을 바꿨을 때)
+  restore(m){if(!m||typeof m!=='object')return 0;const cur=this.all();let n=0;Object.keys(m).forEach(id=>{const a=m[id];if(a&&!cur[id]&&(a.bank||a.account||a.holder)){cur[id]={bank:String(a.bank||''),account:String(a.account||''),holder:String(a.holder||'')};n++}});if(n)ls.set('pacct',JSON.stringify(cur));return n},
+  missing(m){const cur=this.all();return m&&typeof m==='object'?Object.keys(m).filter(id=>!cur[id]&&m[id]&&(m[id].account||m[id].bank||m[id].holder)).length:0},
+};
+
+// 처음 거래처 목록: 지금까지 운행에 적힌 이름으로 한 번 만들어 둠 (맡긴 일의 기사 → 기사, 화주 → 화주 · 둘 다면 둘 다)
+// 한 번만(peopleMig) · 거래처가 하나라도 있으면(다른 휴대폰에서 이미 만듦) 안 함 · 로그인했으면 클라우드와 맞춘 뒤에만
+// id는 이름으로 정해서('p-이름') 두 휴대폰이 따로 만들어도 하나로 합쳐짐 · 로그인 안 한 채 만든 건 updatedAt 1 → 클라우드에 있는 게 늘 이김
+var pmigBusy=false;
+function peopleReady(){if(!Cloud.configured||Cloud.loadErr)return true;if(Cloud.user)return !!Cloud.reconciled;return !!Cloud.authKnown||Gate.skipped}
+function schedPeopleMig(){if(pmigBusy||ls.get('peopleMig')==='1'||!peopleReady())return;setTimeout(migratePeople,600)}
+function migratePeople(){
+  if(pmigBusy||ls.get('peopleMig')==='1'||!peopleReady())return;
+  if([...store.values()].some(r=>r.kind==='person')){ls.set('peopleMig','1');return}
+  pmigBusy=true;
+  try{
+    const m=new Map();
+    [...trips].sort(byNew).forEach(t=>{
+      [[t.client,'client',t.clientPhone,t.clientName],[t.sub,'driver',t.subPhone,'']].forEach(([n,g,ph,mg])=>{const k=pkey(n);if(!k)return;
+        const o=m.get(k)||{name:k,tags:new Set(),phone:'',manager:'',first:t.createdAt||Date.now()};
+        o.tags.add(g); if(!o.phone&&ph)o.phone=ph; if(!o.manager&&mg)o.manager=mg; o.first=Math.min(o.first,t.createdAt||o.first); m.set(k,o)})});
+    pays.forEach(p=>{const k=pkey(p.client);if(k&&!m.has(k))m.set(k,{name:k,tags:new Set(['driver']),phone:'',manager:'',first:p.createdAt||Date.now()})});
+    const out=[...m.values()].map(o=>normalize({id:'p-'+encodeURIComponent(o.name),createdAt:o.first,updatedAt:0,kind:'person',date:iso(new Date(o.first)),client:o.name,
+      per:{tags:['client','driver'].filter(g=>o.tags.has(g)).join(','),phone:o.phone,manager:o.manager}}));
+    ls.set('peopleMig','1');
+    if(!out.length)return;
+    if(Cloud.user)saveTrips(out);
+    else{out.forEach(p=>{p.updatedAt=1;store.set(p.id,p)});rebuild();DB.putMany(out).catch(()=>{})}
+    render();
+  }finally{pmigBusy=false}
+}
 // 예정: 아직 운행 전(상차일이 오늘 뒤이고 상차 완료도 안 누름) → 미수와 따로, 회색으로
 const isPlan=t=>t.amount>0&&!done(t)&&t.date>todayIso&&!t.loadedAt;
 const pass=(t,f)=>f==='paid'?done(t):f==='due'?owes(t):f==='notax'?!t.tax:true;
@@ -474,6 +540,7 @@ function renderUnpaid(){
   const drv=uMode==='drv';
   document.querySelectorAll('#u-mode [data-umode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.umode===uMode));
   $('u-drvcnt').textContent=(n=>n?n+'명':'')(new Set(trips.filter(t=>t.sub).map(t=>pkey(t.sub))).size);
+  {const L=shownPeople(),c=L.filter(p=>hasTag(p,'client')).length,d=L.filter(p=>hasTag(p,'driver')).length;$('u-ppcnt').textContent=L.length?`화주 ${c}명 · 기사 ${d}명`:'화주 · 기사 등록 · 연락처 · 계좌'}
   $('v-unpaid').classList.toggle('drvmode',drv);
   ['u-view','u-age','u-sortrow','u-rangebtn','u-calbox','u-shint'].forEach(id=>{if(drv)$(id).hidden=true});
   $('u-scope').hidden=drv; $('u-searchbox').hidden=false;
@@ -893,7 +960,8 @@ async function giveFile(text,name,type,share){
   return 'downloaded';
 }
 function backupText(){
-  return JSON.stringify({app:'운행장부',format:1,exportedAt:new Date().toISOString(),trips:[...store.values()]},null,1);
+  // accounts: 거래처 계좌 (이 휴대폰에만 있는 것 · 휴대폰을 바꿀 때 백업 파일로 옮김)
+  return JSON.stringify({app:'운행장부',format:1,exportedAt:new Date().toISOString(),trips:[...store.values()],accounts:Acct.all()},null,1);
 }
 async function doBackup(share){
   if(!store.size){toast('아직 백업할 기록이 없어요.');return}
@@ -1017,17 +1085,17 @@ async function doCsv(list,name,costList,label){
   const r=await giveFile(ledgerXlsx(list,costList,label||''),name,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',true);
   if(r!=='cancel')toast(r==='shared'?'엑셀 파일을 보냈어요':'엑셀 파일을 "다운로드" 폴더에 저장했어요');
 }
-let pendingImport=null;
+let pendingImport=null, pendingAcct=null;
 function readImport(file){
   const rd=new FileReader();
   rd.onload=()=>{
     let data;try{data=JSON.parse(String(rd.result).replace(/^﻿/,''))}catch(_){showImport('이 파일은 아빠장부 백업 파일이 아니에요. ".json" 백업 파일을 골라 주세요.');return}
-    const list=(Array.isArray(data)?data:data&&data.trips||[]).filter(validRecord);
+    const list=(Array.isArray(data)?data:data&&data.trips||[]).filter(validRecord), acc=data&&!Array.isArray(data)?data.accounts:null, nAcc=Acct.missing(acc);
     if(!list.length){showImport('백업 파일 안에 운행 기록이 없어요.');return}
     const newer=list.filter(r=>{const c=store.get(String(r.id));return !c||(c.updatedAt||0)<(Number(r.updatedAt)||0)});
-    if(!newer.length){showImport(`파일의 ${list.length}건은 모두 이미 들어 있어요. 바꿀 것이 없어요.`);return}
-    pendingImport=newer;
-    showImport(`파일에서 <b>${newer.length}건</b>을 불러올 수 있어요. 같은 기록이 있으면 더 최근에 고친 쪽으로 합칩니다. 지금 기록은 지워지지 않아요.`,true);
+    if(!newer.length&&!nAcc){showImport(`파일의 ${list.length}건은 모두 이미 들어 있어요. 바꿀 것이 없어요.`);return}
+    pendingImport=newer; pendingAcct=acc;
+    showImport(`파일에서 <b>${newer.length}건</b>${nAcc?` · 거래처 계좌 <b>${nAcc}개</b>`:''}를 불러올 수 있어요. 같은 기록이 있으면 더 최근에 고친 쪽으로 합칩니다. 지금 기록은 지워지지 않아요.`,true);
   };
   rd.onerror=()=>showImport('파일을 읽지 못했어요. 다시 골라 주세요.');
   rd.readAsText(file);
@@ -1038,12 +1106,13 @@ function showImport(msg,ask){
 }
 async function applyImport(){
   const list=pendingImport||[];pendingImport=null;
+  const nAcc=Acct.restore(pendingAcct); pendingAcct=null;
   const changed=list.map(mergeIncoming).filter(Boolean);
   rebuild();
   try{await DB.putMany(changed)}catch(_){toast('휴대폰에 저장하지 못했어요.');return}
   Cloud.pushMany(changed);
   $('s-importbox').hidden=true;$('s-import').value='';
-  toast(`${changed.length}건을 불러왔어요`);render();
+  toast(`${changed.length}건을 불러왔어요${nAcc?` · 거래처 계좌 ${nAcc}개`:''}`);render();
 }
 
 // ---------- 구글 클라우드 동기화 (Firebase) ----------
@@ -1054,7 +1123,7 @@ const Cloud={
   async init(){
     const cfg=window.FIREBASE_CONFIG;
     this.configured=!!(cfg&&cfg.apiKey&&cfg.projectId);
-    if(!this.configured){Gate.hide();renderSettings();return}
+    if(!this.configured){Gate.hide();renderSettings();schedPeopleMig();return}
     Gate.show('checking');
     const slow=setTimeout(()=>{if(!this.authKnown)Gate.show(this.ready?'out':'offline')},9000);
     try{
@@ -1065,7 +1134,7 @@ const Cloud={
       this.ready=true;
       this.auth.getRedirectResult().catch(e=>this.fail(e));
       this.auth.onAuthStateChanged(u=>{this.authKnown=true;clearTimeout(slow);this.onUser(u)});
-    }catch(e){this.loadErr=true;clearTimeout(slow);Gate.show('offline')}
+    }catch(e){this.loadErr=true;clearTimeout(slow);Gate.show('offline');schedPeopleMig()}
     renderSettings();
   },
   async onUser(u){
@@ -1082,7 +1151,7 @@ const Cloud={
     const run=this.run=(this.run||0)+1; // 로그인이 바뀌면 이전 작업은 버림
     this.reconciled=false;
     renderSettings();if(view==='cal')renderBackupBanner();
-    if(!u)return;
+    if(!u){schedPeopleMig();return}
     // 바뀐 기록만 받기: 기록마다 클라우드 시각(srvAt)을 붙여 두고, 앱을 열면 지난번 이후 것만 읽음
     // 전체 맞춤은 이 휴대폰에서 처음 로그인할 때 · 7일에 한 번 · [설정]에서 누를 때만
     let s=this.syncInfo(), fullDone=false, got=0, upN=0;
@@ -1095,7 +1164,7 @@ const Cloud={
         const remote=new Map(snap.docs.map(d=>[d.id,Number(d.data().updatedAt)||0]));
         const up=[...store.values()].filter(t=>!remote.has(t.id)||(t.updatedAt||0)>remote.get(t.id));
         this.pushMany(up); upN=up.length;
-        this.setSync({cursor:Math.max(s.cursor||0,r.max),full:Date.now(),upTo:t0}); this.reconciled=true;
+        this.setSync({cursor:Math.max(s.cursor||0,r.max),full:Date.now(),upTo:t0}); this.reconciled=true; schedPeopleMig();
         s=this.syncInfo(); fullDone=true; this.lastSync=Date.now();
       }catch(e){if(run!==this.run)return;if(this.manualFull){this.manualFull=false;toast('인터넷에 연결한 뒤 다시 눌러 주세요.')}} // 인터넷이 없으면 다음에 열 때 다시
       this.fullBusy=false;
@@ -1110,7 +1179,7 @@ const Cloud={
         if(!fullDone){
           // 로그인 안 한 채 적은 기록 등, 지난번 맞춘 뒤 이 휴대폰에서 바뀐 것 올리기
           const t0=Date.now(), up=[...store.values()].filter(t=>(t.updatedAt||0)>(s.upTo||0));
-          this.pushMany(up); upN=up.length; this.setSync({upTo:t0}); this.reconciled=true;
+          this.pushMany(up); upN=up.length; this.setSync({upTo:t0}); this.reconciled=true; schedPeopleMig();
         }
         if(upN||got)toast(`클라우드와 맞췄어요 (올림 ${upN}건 · 받음 ${got}건)`);
         else if(this.manualFull)toast('클라우드와 이미 똑같아요.');
@@ -1191,7 +1260,7 @@ const Gate={
   hide(){$('gate').hidden=true;document.body.classList.remove('gated')},
 };
 $('g-login').onclick=()=>{$('g-msg').textContent='';if(Cloud.ready)Cloud.signIn();else location.reload()};
-$('g-skip').onclick=()=>{Gate.skipped=true;Gate.hide();render();toast('로그인 없이 이 휴대폰에만 저장해요. 나중에 [설정]에서 로그인하면 함께 올라가요.')};
+$('g-skip').onclick=()=>{Gate.skipped=true;Gate.hide();render();schedPeopleMig();toast('로그인 없이 이 휴대폰에만 저장해요. 나중에 [설정]에서 로그인하면 함께 올라가요.')};
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load '+src));document.head.appendChild(s)})}
 
 // ---------- 공통 그리기 ----------
@@ -1347,6 +1416,170 @@ $('gv-ok').onclick=()=>{const a=Number($('gv-amt').value.replace(/\D/g,''));if(!
   closeGive(); saveTrip(p); if(!$('clsheet').hidden)renderClient(); render();
   const b=personBal(gvName); toast(`${gvName}에게 ${comma(a)}원 줬어요 · ${b<0?`남은 줄 돈 ${won(-b)}`:b>0?`받을 돈 ${won(b)}`:'다 정리됐어요'}`,()=>{removeTrip(p);if(!$('clsheet').hidden)renderClient();render()})};
 
+// ---------- 거래처 목록 · 등록 ----------
+// 남은 돈 위 [거래처] · 설정 › 거래처 목록 → 화주 / 기사 묶음, 이름마다 남은 돈 · 누르면 그 사람 장부(화주 한눈에 보기)
+let ppHidOpen=false;
+const tagChips=p=>(hasTag(p,'client')?'<span class="chip tc">화주</span>':'')+(hasTag(p,'driver')?'<span class="chip td">기사</span>':'');
+function ppRow(p){const b=personBal(p.client),c=b<0?'c-sub':b>0?'c-due':'c-paid';
+  return `<div class="drvrow${b<0?' owe':''}" data-do="client" data-c="${esc(p.client)}" role="button" tabindex="0"><b>${esc(p.client)}${tagChips(p)}</b><span class="bal num ${c}">${b?won(Math.abs(b)):'0원'}<small>${b<0?'줄 돈':b>0?'받을 돈':'남은 돈 없음'}</small></span><small>${esc([p.per.phone,p.per.manager,p.per.carNo].filter(Boolean).join(' · ')||'전화 없음')}</small></div>`}
+function renderPeople(){
+  const q=sNorm($('pp-q').value), all=shownPeople(), hid=[...PBY.values()].filter(p=>p.per.hidden);
+  const hit=p=>!q||sNorm(p.client).includes(q)||sNorm(p.per.phone).includes(q)||parseJ(p.per.phones,[]).some(x=>sNorm(x.p).includes(q)||sNorm(x.n).includes(q))||sNorm(p.per.manager).includes(q);
+  const byName=(a,b)=>a.client.localeCompare(b.client,'ko');
+  const sec=(g,l)=>{const L=all.filter(p=>hasTag(p,g)&&hit(p)).sort(byName);return `<div class="ppsec ${g}">${l}<span class="num">${L.length}명</span></div>`+(L.length?L.map(ppRow).join(''):`<div class="empty">${q?`찾는 ${l}가 없어요.`:`아직 ${l}가 없어요.`}</div>`)};
+  // 비슷한 이름: 띄어쓰기 · ㈜ 차이 → 합칠 사람을 고르게 (자동으로 합치지 않음)
+  const sim=q?'':similarPairs().map(l=>`<div class="ppsim"><span>비슷한 이름이 있어요 · 같은 사람이면 합치세요</span><b>${l.map(p=>esc(p.client)).join(' · ')}</b><div class="btnrow">${l.map(p=>`<button type="button" class="btn ghost" data-ppmerge="${esc(p.id)}" data-ppfrom="${esc(l.filter(x=>x!==p).map(x=>x.id).join(','))}">"${esc(p.client)}"(으)로 합치기</button>`).join('')}</div></div>`).join('');
+  const none=all.filter(p=>!tagsOf(p).length&&hit(p));
+  $('pp-body').innerHTML=sim+sec('client','화주')+sec('driver','기사')+(none.length?`<div class="ppsec">구분 없음<span class="num">${none.length}명</span></div>`+none.map(ppRow).join(''):'')
+    +(hid.length?`<button type="button" class="pphid" id="pp-hid">숨긴 거래처 ${hid.length}명 ${ppHidOpen?'접기':'보기'}</button>`
+      +(ppHidOpen?hid.filter(hit).sort(byName).map(p=>`<div class="drvrow pprow-h"><b>${esc(p.client)}${tagChips(p)}<span class="chip th">숨김</span></b><span class="bal num">${(b=>b?won(Math.abs(b)):'0원')(personBal(p.client))}<small>${(b=>b<0?'줄 돈':b>0?'받을 돈':'남은 돈 없음')(personBal(p.client))}</small></span><button type="button" class="btn ghost" data-ppshow="${esc(p.id)}">다시 보이기</button></div>`).join(''):''):'');
+}
+function openPeople(){$('pp-q').value='';ppHidOpen=false;renderPeople();$('ppsheet').hidden=false;pushOverlay({ppsheet:true})}
+function closePeople(){$('ppsheet').hidden=true;popOverlay('ppsheet')}
+$('pp-q').oninput=renderPeople;
+$('pp-close').onclick=closePeople;
+$('pp-add').onclick=()=>openPForm(null,{name:$('pp-q').value.trim()});
+$('ppsheet').addEventListener('click',e=>{
+  if(e.target===$('ppsheet')){closePeople();return}
+  if(e.target.closest('#pp-hid')){ppHidOpen=!ppHidOpen;renderPeople();return}
+  const mg=e.target.closest('[data-ppmerge]'); if(mg){mergePeople(mg.dataset.ppmerge,mg.dataset.ppfrom.split(','));return}
+});
+// 숨긴 거래처 다시 보이기 (거래처 목록 · 등록 화면 · 장부에서 같이 씀)
+function showPerson(id){const p=store.get(id);if(!p)return;p.per.hidden='';saveTrip(p);refreshPeopleViews();toast(`${p.client}을(를) 다시 보이게 했어요`)}
+function refreshPeopleViews(){if(!$('ppsheet').hidden)renderPeople();if(!$('clsheet').hidden)renderClient();renderCPast();render()}
+// 합치기: 다른 사람들의 기록 이름을 남길 사람 이름으로 바꾸고, 빈 칸은 그쪽 정보로 채운 뒤 그 거래처는 지움 (되돌리기 가능)
+function mergePeople(keepId,dropIds){
+  const keep=store.get(keepId), drops=dropIds.map(id=>store.get(id)).filter(Boolean); if(!keep||!drops.length)return;
+  const recs=drops.flatMap(d=>namedRecs(d.client)), snap=[keep,...drops,...recs].map(r=>({r,v:JSON.parse(JSON.stringify(r))})), accBefore=Acct.all();
+  drops.forEach(d=>{
+    renameRecs(d.client,keep.client);
+    PER.forEach(k=>{if(k==='tags')keep.per.tags=[...new Set([...tagsOf(keep),...tagsOf(d)])].join(',');else if(k==='phones')keep.per.phones=JSON.stringify([...parseJ(keep.per.phones,[]),...parseJ(d.per.phones,[])]);else if(k!=='hidden'&&!keep.per[k]&&d.per[k])keep.per[k]=d.per[k]});
+    if(!Acct.get(keep.id).account&&Acct.get(d.id).account)Acct.set(keep.id,Acct.get(d.id));
+    d.deleted=true});
+  saveTrips([...new Set([keep,...drops,...recs])]); refreshPeopleViews();
+  toast(`${drops.map(d=>d.client).join(' · ')} → ${keep.client}(으)로 합쳤어요 · 기록 ${recs.length}건`,()=>{snap.forEach(x=>Object.assign(x.r,x.v));ls.set('pacct',JSON.stringify(accBefore));saveTrips(snap.map(x=>x.r));refreshPeopleViews()});
+}
+
+// 등록 · 고치기 창: [화주 | 기사](둘 다 가능) · 이름 · 전화(+ 연락처 추가) · 메모 · 더보기(고른 종류에 맞는 칸)
+let pfId=null, pfTags=new Set(['client']), pfConfirm='';
+const PF_IDS=['name','phone','memo','manager','taxEmail','carNo','carType','bizNo','bank','account','holder'];
+function paintPfTags(){document.querySelectorAll('#pf-tags [data-pftag]').forEach(b=>b.setAttribute('aria-pressed',pfTags.has(b.dataset.pftag)));
+  const c=pfTags.has('client'),d=pfTags.has('driver');
+  document.querySelectorAll('#pf .pfc').forEach(x=>x.hidden=!c); document.querySelectorAll('#pf .pfd').forEach(x=>x.hidden=!d);
+  $('pf-biznote').textContent=c&&!d?'계산서 낼 때':d&&!c?'계산서 받을 때':'계산서용';
+  $('pf-name').placeholder=d&&!c?'예: 김기사':'예: 대한물류'}
+function pfErr(m){$('pf-err').textContent=m||'';$('pf-err').hidden=!m}
+// pre: 새로 등록할 때 미리 채울 것 {name, tags, phone, manager}
+function openPForm(p,pre){
+  pfId=p?p.id:null; pfConfirm=''; pfErr('');
+  const v=p?{...p.per,name:p.client,...Acct.get(p.id)}:{name:'',phone:'',manager:'',...(pre||{})};
+  PF_IDS.forEach(k=>$('pf-'+k).value=v[k]||'');
+  pfTags=new Set(p?tagsOf(p):(pre&&pre.tags)||['client']); if(!pfTags.size)pfTags.add('client');
+  $('pf-xp').innerHTML=parseJ(p&&p.per.phones,[]).map(x=>xpRow('pf',x.n,x.p)).join('');
+  $('pf-more').open=!!(p&&['manager','taxEmail','carNo','carType','bizNo'].some(k=>p.per[k]))||!!(p&&Acct.get(p.id).account);
+  $('pf-h').textContent=p?`${p.client} 고치기`:'거래처 등록'; $('pf-save').textContent=p?'수정 저장':'저장';
+  $('pf-hide').hidden=!p; $('pf-hide').textContent=p&&p.per.hidden?'다시 보이기':'목록에서 숨기기';
+  paintPfTags(); $('pfsheet').hidden=false; pushOverlay({pfsheet:true});
+  if(!p&&!v.name)setTimeout(()=>$('pf-name').focus(),50);
+}
+function closePForm(){$('pfsheet').hidden=true;popOverlay('pfsheet')}
+$('pf-close').onclick=closePForm; $('pf-cancel').onclick=closePForm;
+$('pfsheet').addEventListener('click',e=>{
+  if(e.target===$('pfsheet')){closePForm();return}
+  const tg=e.target.closest('[data-pftag]'); if(tg){const g=tg.dataset.pftag;if(pfTags.has(g)&&pfTags.size>1)pfTags.delete(g);else pfTags.add(g);paintPfTags();return}
+  if(e.target.closest('#pf-addphone')){$('pf-xp').insertAdjacentHTML('beforeend',xpRow('pf'));$('pf-xp').lastElementChild.querySelector('.xpn').focus();return}
+});
+$('pf').addEventListener('input',e=>{if(e.target.classList.contains('xpp'))e.target.value=fmtPhone(e.target.value);if(e.target.id==='pf-account')e.target.value=e.target.value.replace(/[^\d-]/g,'');pfConfirm='';pfErr('')});
+$('pf-phone').addEventListener('input',e=>{e.target.value=fmtPhone(e.target.value)});
+$('pf').addEventListener('submit',e=>{
+  e.preventDefault();
+  const v={};PF_IDS.forEach(k=>v[k]=$('pf-'+k).value.trim());
+  const name=v.name; if(!name){pfErr('이름을 적어 주세요.');$('pf-name').focus();return}
+  const p=pfId?store.get(pfId):null, same=personOf(name);
+  if(same&&same!==p){pfErr(`"${name}"은(는) 이미 거래처에 있어요.${same.per.hidden?' (숨긴 거래처예요)':''}`);return}
+  const phones=[...document.querySelectorAll('#pf-xp .xph')].map(r=>({n:r.querySelector('.xpn').value.trim(),p:r.querySelector('.xpp').value.trim()})).filter(x=>x.n||x.p);
+  // 이름 · 전화를 바꾸면 그 사람의 예전 기록도 같이 바뀜 → 몇 건인지 먼저 보여 주고 한 번 더 누르면 저장
+  const renamed=p&&pkey(p.client)!==pkey(name), rephoned=p&&p.per.phone!==v.phone, recs=p&&(renamed||rephoned)?namedRecs(p.client):[];
+  if(recs.length&&pfConfirm!==name+'|'+v.phone){pfConfirm=name+'|'+v.phone;pfErr(`기록 ${recs.length}건이 함께 바뀌어요. 맞으면 [수정 저장]을 한 번 더 눌러 주세요.`);return}
+  const rec=p||normalize({id:newId(),createdAt:Date.now(),updatedAt:0,kind:'person',date:todayIso,client:name});
+  const before=p?JSON.parse(JSON.stringify(p)):null, oldName=p?p.client:'', oldPhone=p?p.per.phone:'';
+  rec.client=name; rec.per={...rec.per,tags:['client','driver'].filter(g=>pfTags.has(g)).join(','),phones:phones.length?JSON.stringify(phones):'',
+    phone:v.phone,memo:v.memo,manager:v.manager,taxEmail:v.taxEmail,carNo:v.carNo,carType:v.carType,bizNo:v.bizNo};
+  Acct.set(rec.id,{bank:v.bank,account:v.account,holder:v.holder});
+  const changed=recs.length?renameRecs(oldName,name,oldPhone,v.phone):[];
+  saveTrips([rec,...changed]);
+  if(clName&&pkey(clName)===pkey(oldName))clName=name;
+  closePForm(); refreshPeopleViews();
+  toast(p?`${name} 정보를 고쳤어요${changed.length?` · 기록 ${changed.length}건`:''}`:`${name}을(를) 거래처로 등록했어요`,p&&!changed.length?()=>{Object.assign(p,before);saveTrip(p);refreshPeopleViews()}:!p?()=>{removeTrip(rec);refreshPeopleViews()}:null);
+});
+// 목록에서 숨기기: 장부 · 기록 · 남은 돈은 그대로, 거래처 목록과 등록 고르기에서만 빠짐 · 남은 돈이 있으면 한 번 더 물어봄
+$('pf-hide').onclick=()=>{
+  const p=pfId&&store.get(pfId); if(!p)return;
+  if(p.per.hidden){closePForm();showPerson(p.id);return}
+  const b=personBal(p.client);
+  if(b&&pfConfirm!=='hide'){pfConfirm='hide';pfErr(`${p.client}${b>0?'에게 받을 돈':'에게 줄 돈'} ${won(Math.abs(b))}이 남아 있어요. 그래도 숨기려면 한 번 더 눌러 주세요.`);$('pf-hide').textContent='그래도 숨기기';return}
+  p.per.hidden=todayIso; saveTrip(p); closePForm(); refreshPeopleViews();
+  toast(`${p.client}을(를) 목록에서 숨겼어요 · 장부는 그대로예요`,()=>{p.per.hidden='';saveTrip(p);refreshPeopleViews()});
+};
+
+// 새 이름으로 운행을 저장하면 한 번 물어봄: [등록] → 이름 · 전화 · 담당자로 바로 등록 · [괜찮아요] → 그냥 운행만
+let pqPre=null;
+function askRegister(pre){pqPre=pre;$('pq-h').textContent=`${pre.name}을(를) 거래처로 등록할까요?`;$('pqsheet').hidden=false;pushOverlay({pqsheet:true})}
+function closeAsk(){$('pqsheet').hidden=true;popOverlay('pqsheet')}
+$('pq-no').onclick=closeAsk;
+$('pqsheet').addEventListener('click',e=>{if(e.target===$('pqsheet'))closeAsk()});
+$('pq-yes').onclick=()=>{const x=pqPre;closeAsk();if(!x||personOf(x.name))return;
+  const p=normalize({id:newId(),createdAt:Date.now(),updatedAt:0,kind:'person',date:todayIso,client:x.name,per:{tags:x.tags.join(','),phone:x.phone||'',manager:x.manager||''}});
+  saveTrip(p); refreshPeopleViews(); toast(`${x.name}을(를) 거래처로 등록했어요 · 더 적을 건 장부의 [고치기]에서`,()=>{removeTrip(p);refreshPeopleViews()})};
+
+// 장부 창 위쪽: 등록 정보 카드 (전화 · 계좌 복사 · 고치기) · 아직 등록 안 했으면 [+ 거래처로 등록]
+function pinfoHtml(name){
+  const p=personOf(name);
+  if(!p)return `<button type="button" class="addphone" data-pfnew="${esc(name)}">+ 거래처로 등록 (전화 · 계좌 · 사업자번호 모아 두기)</button>`;
+  const a=Acct.get(p.id), acct=[a.bank,a.account,a.holder].filter(Boolean).join(' '), ph=[p.per.phone&&{n:'',p:p.per.phone},...parseJ(p.per.phones,[])].filter(x=>x&&x.p);
+  const row=(l,h)=>h?`<div class="pir"><span>${l}</span>${h}</div>`:'';
+  return `<div class="pinfo"><div class="pih">${tagChips(p)}${p.per.hidden?'<span class="chip th">숨긴 거래처</span>':''}<button type="button" class="softbtn" data-pfedit="${esc(p.id)}">${ic(P.edit)}고치기</button></div>`
+    +(ph.length?`<div class="pphones">${ph.map(x=>`<a class="callbtn" href="${telHref(x.p)}">${ic(P.phone)}${esc([x.n,x.p].filter(Boolean).join(' '))}</a>`).join('')}</div>`:'')
+    +row('담당자',esc(p.per.manager))
+    +row('사업자번호',p.per.bizNo&&`<b class="num">${esc(p.per.bizNo)}</b><button type="button" class="softbtn" data-copy="${esc(p.per.bizNo)}">복사</button>`)
+    +row('계산서 메일',p.per.taxEmail&&`${esc(p.per.taxEmail)}<button type="button" class="softbtn" data-copy="${esc(p.per.taxEmail)}">복사</button>`)
+    +row('차량',esc([p.per.carNo,p.per.carType].filter(Boolean).join(' · ')))
+    +(acct?row('계좌',`<b class="num">${esc(acct)}</b><button type="button" class="softbtn" data-copy="${esc(acct)}">복사</button>`):hasTag(p,'driver')?row('계좌','<span class="na">없음 · 적어 둔 계좌는 그 휴대폰에만 보여요</span>'):'')
+    +row('메모',esc(p.per.memo))
+    +(p.per.hidden?`<button type="button" class="btn ghost small" data-ppshow="${esc(p.id)}">다시 보이기</button>`:'')+'</div>';
+}
+
+// 등록 화면 화주(기사) 칸: 칸 옆 [거래처에서 고르기]를 눌렀을 때만 고르는 창 (칸 아래로 목록이 길게 뜨지 않게)
+// 내가 뛴 일은 화주 먼저, 맡긴 일은 기사 먼저 · 그다음 최근에 많이 쓴 순 · 찾기 칸으로 좁히기
+function pickScore(){const c={};trips.forEach(t=>{const w=Math.pow(0.5,Math.max(0,daysSince(t.date))/14);[t.client,t.sub].forEach(v=>{const k=pkey(v);if(k)c[k]=(c[k]||0)+w})});return c}
+function renderPick(){
+  const q=sNorm($('pk-q').value), pref=formJob==='sub'?'driver':'client', sc=pickScore();
+  const L=shownPeople().filter(p=>!q||sNorm(p.client).includes(q)||sNorm(p.per.phone).includes(q)||sNorm(p.per.manager).includes(q))
+    .sort((a,b)=>(hasTag(b,pref)-hasTag(a,pref))||((sc[pkey(b.client)]||0)-(sc[pkey(a.client)]||0))||a.client.localeCompare(b.client,'ko'));
+  $('pk-list').innerHTML=L.length?L.map(p=>`<button type="button" data-pick="${esc(p.id)}"><b>${esc(p.client)}</b>${tagChips(p)}<small>${esc(p.per.phone||'')}</small></button>`).join('')
+    :`<div class="empty">${q?'찾는 거래처가 없어요.':'아직 등록한 거래처가 없어요.'}</div>`;
+}
+function openPick(){$('pk-q').value='';$('pk-h').textContent=formJob==='sub'?'기사 고르기':'거래처에서 고르기';renderPick();$('pksheet').hidden=false;pushOverlay({pksheet:true})}
+function closePick(){$('pksheet').hidden=true;popOverlay('pksheet')}
+$('f-pick').onclick=()=>{document.activeElement&&document.activeElement.blur();openPick()};
+$('pk-close').onclick=closePick;
+$('pk-q').oninput=renderPick;
+$('pksheet').addEventListener('click',e=>{if(e.target===$('pksheet')){closePick();return}const b=e.target.closest('[data-pick]');if(b){closePick();pickPerson(b.dataset.pick)}});
+// fill: 고를 때는 전화 · 담당자를 그 사람 것으로 · 이름을 직접 똑같이 적었을 때는 비어 있는 칸만 채움
+function pickPerson(id,fill){const p=store.get(id);if(!p)return;const set=(el,v)=>{if(!fill||!$(el).value)$(el).value=v||''};
+  if(!fill)$('f-client').value=p.client; set('f-clientphone',p.per.phone);
+  if(formJob!=='sub')set('f-clientname',p.per.manager);
+  if(!xpRead('client').length&&p.per.phones)$('f-xp-client').innerHTML=parseJ(p.per.phones,[]).map(x=>xpRow('client',x.n,x.p)).join('');
+  renderCPast(); saveDraft();
+}
+$('f-client').addEventListener('input',()=>{const p=personOf($('f-client').value);if(p&&!p.per.hidden&&pkey(p.client)===$('f-client').value.trim())pickPerson(p.id,true)});
+// 등록한 거래처가 있을 때만 [거래처에서 고르기] · 숨긴 거래처 이름을 적으면 [다시 보이기]
+function renderPFPlaces(){
+  $('f-pick').hidden=!shownPeople().length;
+  const p=personOf($('f-client').value), h=$('f-phid'); h.hidden=!(p&&p.per.hidden);
+  h.innerHTML=p&&p.per.hidden?`<span>숨겨 둔 거래처예요</span><button type="button" class="linkbtn" data-ppshow="${esc(p.id)}">다시 보이기</button>`:'';
+}
+
 // ---------- 화주 한눈에 보기 ----------
 // 목록에서 화주 이름을 누르면: 운행 수 · 총 운임 · 받은 돈 · 못 받은 돈 · 평균 입금까지 걸린 날 · 연락처 · 최근 운행
 // 화주 · 기사 한눈에 보기: 이번 달 것만 볼지 전체를 볼지 (둘이 같이 씀 · 이 휴대폰에 기억)
@@ -1381,7 +1614,8 @@ function renderClient(){
   const top=bal>0?`<button type="button" class="btn cldue" id="cl-due"><span>이 사람에게 받을 돈</span><b class="num">${won(bal)}</b><small class="num">${due.length}건${oldest?` · 가장 오래된 것 ${md(oldest.date)} (${agoTxt(oldest.date)})`:''} · 눌러서 보기</small></button>`
     :bal<0?`<div class="drdue"><span>이 사람에게 줄 돈</span><b class="num">${won(-bal)}</b><small>맡긴 일이 받을 돈보다 많아요. 다음에 이 사람 일을 하면 거기서 먼저 깎여요.</small><button type="button" class="btn gvbtn" data-gv="${esc(name)}">돈 줌</button></div>`
     :'<p class="clok">남은 돈 0원 · 다 정리됐어요</p>';
-  $('cl-body').innerHTML=perSw()+(ct||sp?`<div class="clct">${ct&&ct.clientName?`<b>${esc(ct.clientName)}</b>`:''}${(ct&&ct.clientPhone)||(sp&&sp.subPhone)?`<a class="callbtn" href="${telHref((ct&&ct.clientPhone)||sp.subPhone)}">${ic(P.phone)}${esc((ct&&ct.clientPhone)||sp.subPhone)}</a>`:''}</div>`:'')
+  const reg=personOf(name), regPh=reg&&(reg.per.phone||reg.per.phones); // 거래처에 전화가 있으면 운행에서 찾은 연락처 줄은 안 보여 줌
+  $('cl-body').innerHTML=pinfoHtml(name)+perSw()+(!regPh&&(ct||sp)?`<div class="clct">${ct&&ct.clientName?`<b>${esc(ct.clientName)}</b>`:''}${(ct&&ct.clientPhone)||(sp&&sp.subPhone)?`<a class="callbtn" href="${telHref((ct&&ct.clientPhone)||sp.subPhone)}">${ic(P.phone)}${esc((ct&&ct.clientPhone)||sp.subPhone)}</a>`:''}</div>`:'')
     +top
     +`<div class="clstats"><div><span>내가 뛴 일</span><b class="num">${own.length}건</b></div><div><span>운임 합계</span><b class="num">${short(sum)}원</b></div><div><span>받은 돈</span><b class="num c-paid">${short(got)}원</b><small>맡긴 일 포함</small></div>`
     +`<div><span>맡긴 일</span><b class="num">${subs.length}건</b></div><div><span>기사 운임 합계</span><b class="num c-sub">${short(subSum)}원</b></div><div><span>마지막 일</span><b class="num">${ts.length?md(ts[0].t.date):'-'}</b></div></div>`
@@ -1656,6 +1890,10 @@ window.addEventListener('popstate',e=>{
   if(!$('smsheet').hidden&&!s.sms)$('smsheet').hidden=true;
   if(!$('clsheet').hidden&&!s.csheet)$('clsheet').hidden=true;
   if(!$('gvsheet').hidden&&!s.gvsheet)$('gvsheet').hidden=true;
+  if(!$('pfsheet').hidden&&!s.pfsheet)$('pfsheet').hidden=true;
+  if(!$('pqsheet').hidden&&!s.pqsheet)$('pqsheet').hidden=true;
+  if(!$('pksheet').hidden&&!s.pksheet)$('pksheet').hidden=true;
+  if(!$('ppsheet').hidden&&!s.ppsheet&&!s.csheet&&!s.pfsheet)$('ppsheet').hidden=true;
   if(!$('taxsheet').hidden&&!s.tsheet)$('taxsheet').hidden=true;
   if(!$('calsheet').hidden&&!s.jump)$('calsheet').hidden=true;
   if(!$('ledsheet').hidden&&!s.lpick)$('ledsheet').hidden=true;
@@ -1674,6 +1912,10 @@ document.addEventListener('click',e=>{
     if(row){e.preventDefault();const id=row.dataset.id;sel.has(id)?sel.delete(id):sel.add(id);refreshSel();return}}
   if(e.target.closest('a[href^="tel:"]'))return; // 전화 앱 키패드로 번호만 넘김
   const gv=e.target.closest('[data-gv]'); if(gv){openGive(gv.dataset.gv);return}
+  if(e.target.closest('[data-ppopen]')){openPeople();return}
+  const pfe=e.target.closest('[data-pfedit]'); if(pfe){openPForm(store.get(pfe.dataset.pfedit));return}
+  const pfn=e.target.closest('[data-pfnew]'); if(pfn){const n=pfn.dataset.pfnew;openPForm(null,{name:n,tags:trips.some(t=>pkey(t.sub)===pkey(n))&&!trips.some(t=>pkey(t.client)===pkey(n))?['driver']:['client']});return}
+  const pps=e.target.closest('[data-ppshow]'); if(pps){showPerson(pps.dataset.ppshow);return}
   const ar=e.target.closest('[data-actretry]'); if(ar){const a=actLog.find(x=>x.key===ar.dataset.actretry);const r=a&&store.get(a.id);if(!r){toast('그 기록을 찾을 수 없어요');return}saveTrips([r]);toast('다시 저장했어요');return}
   const gd=e.target.closest('[data-gvdel]'); if(gd){const p=store.get(gd.dataset.gvdel);if(p){removeTrip(p);if(!$('clsheet').hidden)renderClient();render();toast(`준 돈 ${won(p.amount)} 기록을 지웠어요`,()=>{restoreTrip(p);if(!$('clsheet').hidden)renderClient();render()})}return}
   const cp=e.target.closest('[data-copy]');
@@ -1756,7 +1998,7 @@ document.addEventListener('click',e=>{
   if(sid==='s-logout'){Cloud.signOut();return}
   if(sid==='s-resync'){Cloud.fullResync();return}
   if(sid==='s-import-go'){applyImport();return}
-  if(sid==='s-import-no'){pendingImport=null;$('s-importbox').hidden=true;$('s-import').value='';return}
+  if(sid==='s-import-no'){pendingImport=pendingAcct=null;$('s-importbox').hidden=true;$('s-import').value='';return}
   const el=e.target.closest('[data-do]'); if(!el)return;
   const id=el.dataset.id, t=id?store.get(id):null;
   switch(el.dataset.do){
@@ -1881,13 +2123,12 @@ function setSrc(v){formSrc=!v?'':SRC_MAIN.includes(v)?v:'기타';$('f-srctext').
 // 등록 양식의 추가 상차지 · 하차지 (+ 상차지 추가 · + 하차지 추가)
 function stopBlk(k,x,i){return `<div class="xstop" data-k="${k}"><div class="xh"><b><i class="mk ${k}"></i>${k==='from'?'상차지':'하차지'} ${i+2}</b><button type="button" class="xdel" data-delstop>빼기</button></div>`
   +`<input type="text" class="xc" placeholder="시·군 (예: ${k==='from'?'안산':'청주'})" value="${esc(x.c||'')}" aria-label="${k==='from'?'상차지':'하차지'} ${i+2} 시·군">`
-  +`<div class="recent">${topVals(k).map(v=>`<button type="button" data-xfill="${esc(v)}">${esc(v)}</button>`).join('')}</div><div class="places xpl"></div>`
   +`<input type="text" class="xa addrin" placeholder="상세주소" value="${esc(x.a||'')}" aria-label="${k==='from'?'상차지':'하차지'} ${i+2} 상세주소">`
   +`<div class="contact"><input type="text" class="xn" placeholder="담당자" value="${esc(x.n||'')}" aria-label="담당자 이름"><input type="tel" class="xp phone" inputmode="tel" placeholder="연락처" value="${esc(x.p||'')}" aria-label="연락처"></div></div>`}
 function readStops(all){return [...document.querySelectorAll('#f .xstop')].map(el=>({k:el.dataset.k,c:el.querySelector('.xc').value.trim(),a:el.querySelector('.xa').value.trim(),n:el.querySelector('.xn').value.trim(),p:el.querySelector('.xp').value.trim()})).filter(x=>all||x.c||x.a||x.n||x.p)}
 function renderStops(list){['from','to'].forEach(k=>{$('f-x'+k).innerHTML=(list||[]).filter(x=>x.k===k).map((x,i)=>stopBlk(k,x,i)).join('')});document.querySelectorAll('#f .xstop').forEach(renderXPlaces)}
 // 추가한 곳의 시·군을 적거나 고르면: 그 시·군으로 전에 적은 주소 · 담당자 · 연락처
-function renderXPlaces(el){const q=sel=>el.querySelector(sel), l=placesFor(q('.xc').value), cur=[q('.xa').value,q('.xn').value,q('.xp').value].join('|');el._pl=l;
+function renderXPlaces(el){const q=sel=>el.querySelector(sel);if(!q('.xpl'))return;const l=placesFor(q('.xc').value), cur=[q('.xa').value,q('.xn').value,q('.xp').value].join('|');el._pl=l;
   q('.xpl').innerHTML=l.map((o,i)=>`<button type="button" data-xplace="${i}" aria-pressed="${[o.addr,o.name,o.phone].join('|')===cur}">${esc([o.addr,o.name,o.phone].filter(Boolean).join(' · '))}</button>`).join('');
   el.querySelectorAll('[data-xfill]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.xfill===q('.xc').value.trim()))}
 $('f').addEventListener('input',e=>{if(e.target.classList.contains('xc'))renderXPlaces(e.target.closest('.xstop'))});
@@ -2124,6 +2365,7 @@ function fillTrip(t){
 function renderCPast(){
   // 화주든 기사든 전에 나온 사람이면: 받음 몇 건 · 남은 돈(받을 돈 / 줄 돈) · [자세히]
   const name=$('f-client').value.trim(), box=$('f-cpast');
+  renderPFPlaces();
   const recs=name?personRecs(name).filter(x=>x.t.id!==editingId):[];
   box.hidden=!recs.length; if(!recs.length){box.innerHTML='';return}
   const paid=recs.filter(x=>x.own&&done(x.t)).length, bal=personBal(name);
@@ -2176,6 +2418,9 @@ $('f').addEventListener('submit',e=>{
   calY=parseD(date).getFullYear();calM=parseD(date).getMonth();calSel=date;calFilter='all';
   ls.set(draftKey(),''); if(formKind==='sub')formKind='trip'; resetForm(); goCal(); // 맡긴 일을 저장하면 다음 등록은 운행부터
   toast(`${f.sub?`${f.sub}에게 맡긴 일 `:''}${cities(f,'from')}→${cities(f,'to')} 저장했어요`,()=>removeTrip(t));
+  // 거래처에 없는 새 이름이면 등록할지 한 번 물어봄 (숨긴 거래처도 있는 것으로 침)
+  const nm=f.sub||f.client;
+  if(nm&&!personOf(nm))setTimeout(()=>askRegister({name:nm,tags:[f.sub?'driver':'client'],phone:f.sub?f.subPhone:f.clientPhone,manager:f.sub?'':f.clientName}),600);
 });
 
 // ---------- 예전 기사 기록 옮기기 ----------
