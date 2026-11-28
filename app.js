@@ -1725,9 +1725,10 @@ function markSent(){
 }
 // 사진 첨부: 휴대폰 사진은 커서 긴 쪽 1280px · 손실 적게 줄여서 씀
 // 보낼 때는 늘 문자 앱(그 화주와의 문자 창)으로: 웹 앱은 문자 앱에 사진을 바로 넣을 수 없어서(공유 창만 됨),
-// 사진은 휴대폰에 저장(갤러리 맨 앞)하고 복사해 둔 뒤, 문자 창은 번호 · 글을 채워서 엶 → 문자 창에서 사진만 붙이면 됨
+// 사진은 클립보드에만 복사(파일로 저장 · 다운로드는 안 함)하고 문자 창은 번호 · 글을 채워서 엶 → 문자 칸을 꾹 눌러 붙여넣기
+// 붙여넣기가 안 되는 휴대폰이면 ＋ → 갤러리에서 원래 사진을 고르면 됨 (원래 사진은 이미 갤러리에 있음)
 let smPhoto=null, smPhotoUrl='';
-const SM_PHOTO_HINT='[문자 보내기]를 누르면 사진이 휴대폰에 저장되고 문자 창이 열려요. 문자 창에서 ＋ → 갤러리 → 맨 앞 사진을 고르세요.';
+const SM_PHOTO_HINT='[문자 보내기]를 누르면 사진이 복사되고 문자 창이 열려요. 문자 칸을 꾹 눌러 붙여넣기 하세요. 안 되면 ＋ → 갤러리에서 이 사진을 고르세요.';
 function smPhotoClear(){smPhoto=null;if(smPhotoUrl)URL.revokeObjectURL(smPhotoUrl);smPhotoUrl='';$('sm-img').removeAttribute('src');$('sm-thumb').hidden=true;$('sm-photohint').innerHTML='갤러리에서 사진을 고르고 <b>공유 → 아빠장부</b>로 보내도 돼요';smPhotoUi()}
 function smPhotoUi(){$('sm-send').textContent='문자 보내기'}
 async function shrinkPhoto(file){
@@ -1775,21 +1776,21 @@ $('shsheet').addEventListener('click',e=>{
   setTimeout(()=>{openSms(t);if(f)setSmPhoto(f)},60);
 });
 $('sm-photodel').onclick=smPhotoClear;
-// 저장 이름에 시각까지 넣음: 같은 이름이면 크롬이 "파일을 다시 다운로드하시겠습니까?"를 물어 저장이 멈춤
-function downloadPhoto(file){const d=new Date(),a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=`정산_${iso(d)}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.jpg`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 // 사진 복사: 키보드 클립보드에서 바로 붙여 넣을 수 있게 (되는 휴대폰만 · 안 되면 조용히 넘어감) · 복사는 png만 돼서 바꿔서 넣음
+// 복사가 됐으면 true (문자 창을 열기 전에 끝나길 기다림 · 너무 오래 걸리면 그냥 넘어감)
 function copyPhoto(file){
-  try{if(!navigator.clipboard||!window.ClipboardItem)return;
+  try{if(!navigator.clipboard||!window.ClipboardItem)return Promise.resolve(false);
     const png=createImageBitmap(file).then(b=>{const c=document.createElement('canvas');c.width=b.width;c.height=b.height;c.getContext('2d').drawImage(b,0,0);return new Promise(r=>c.toBlob(r,'image/png'))});
-    navigator.clipboard.write([new ClipboardItem({'image/png':png})]).catch(()=>{})}catch(_){}
+    return Promise.race([navigator.clipboard.write([new ClipboardItem({'image/png':png})]).then(()=>true,()=>false),new Promise(r=>setTimeout(()=>r(false),1500))])}
+  catch(_){return Promise.resolve(false)}
 }
 $('sm-send').onclick=()=>{
   const text=$('sm-text').value, tel=(smTrip.clientPhone||'').replace(/\D/g,''), open=()=>{location.href=`sms:${tel}?body=${encodeURIComponent(text)}`};
   markSent();
   if(!smPhoto){open();return}
-  copyPhoto(smPhoto); downloadPhoto(smPhoto);
-  toast('사진을 휴대폰에 저장했어요 · 문자 창에서 ＋ → 갤러리 → 맨 앞 사진');
-  setTimeout(open,700); // 사진 저장이 시작된 뒤에 문자 창으로
+  copyPhoto(smPhoto).then(ok=>{
+    toast(ok?'사진을 복사했어요 · 문자 칸을 꾹 눌러 붙여넣기':'문자 창에서 ＋ → 갤러리로 사진을 붙여 주세요');
+    setTimeout(open,400)});
 };
 $('sm-copy').onclick=async()=>{
   const ta=$('sm-text'); let ok=false;
@@ -2258,6 +2259,7 @@ $('cf').addEventListener('submit',e=>{
 // ---------- 업데이트 내용 (설정 맨 아래) ----------
 // 새 버전을 올릴 때 맨 위에 한 줄씩 추가 (v는 sw.js VERSION과 같게)
 const CHANGES=[
+  {v:'1.19.2',d:'11/28',items:['정산 문자 [문자 보내기]: 사진을 다운로드하지 않고 복사만 해요 · 문자 칸을 꾹 눌러 붙여넣기 (안 되면 ＋ → 갤러리)']},
   {v:'1.19.1',d:'11/28',items:['정산 문자 [문자 보내기]: "파일을 다시 다운로드하시겠습니까?" 창 없이 사진이 바로 저장돼요 (갤러리 맨 앞)']},
   {v:'1.19.0',d:'11/28',items:['갤러리에서 사진 › 공유 › 아빠장부: 어느 운행에 붙일지 고르면 그 화주의 정산 문자가 사진이 붙은 채로 열려요','공유 목록에 아빠장부가 안 보이면 하루쯤 지나 다시 보거나, 홈 화면 아이콘을 지우고 크롬에서 다시 설치하세요 (기록은 그대로예요)']},
   {v:'1.18.2',d:'11/28',items:['정산 문자 [📷 사진 첨부]: 고르는 창에 갤러리가 뜨도록 바꿈 (여러 장 골라도 첫 장만 붙어요)']},
