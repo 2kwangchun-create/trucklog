@@ -1723,10 +1723,13 @@ function markSent(){
   t.smsAt=todayIso; if(smTax&&!t.tax)t.tax=todayIso;
   saveTrip(t); render();
 }
-// 사진 첨부: 휴대폰 사진은 커서 긴 쪽 1280px · 손실 적게 줄여서 씀 · 보낼 때 휴대폰 공유 창(문자 · 카톡)으로 사진과 글을 함께 보냄
+// 사진 첨부: 휴대폰 사진은 커서 긴 쪽 1280px · 손실 적게 줄여서 씀
+// 보낼 때는 늘 문자 앱(그 화주와의 문자 창)으로: 웹 앱은 문자 앱에 사진을 바로 넣을 수 없어서(공유 창만 됨),
+// 사진은 휴대폰에 저장(갤러리 맨 앞)하고 복사해 둔 뒤, 문자 창은 번호 · 글을 채워서 엶 → 문자 창에서 사진만 붙이면 됨
 let smPhoto=null, smPhotoUrl='';
+const SM_PHOTO_HINT='[문자 보내기]를 누르면 사진이 휴대폰에 저장되고 문자 창이 열려요. 문자 창에서 ＋ → 갤러리 → 맨 앞 사진을 고르세요.';
 function smPhotoClear(){smPhoto=null;if(smPhotoUrl)URL.revokeObjectURL(smPhotoUrl);smPhotoUrl='';$('sm-img').removeAttribute('src');$('sm-thumb').hidden=true;smPhotoUi()}
-function smPhotoUi(){$('sm-send').textContent=smPhoto?'사진 붙여서 보내기':'문자 보내기'}
+function smPhotoUi(){$('sm-send').textContent='문자 보내기'}
 async function shrinkPhoto(file){
   const url=URL.createObjectURL(file);
   try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
@@ -1741,20 +1744,22 @@ $('sm-file').addEventListener('change',async e=>{const f=e.target.files&&e.targe
   $('sm-photohint').textContent='사진을 줄이는 중이에요…';
   try{smPhoto=await shrinkPhoto(f)}catch(_){smPhoto=null;$('sm-photohint').textContent='사진을 불러오지 못했어요. 다른 사진을 골라 주세요.';return}
   if(smPhotoUrl)URL.revokeObjectURL(smPhotoUrl);smPhotoUrl=URL.createObjectURL(smPhoto);
-  $('sm-img').src=smPhotoUrl;$('sm-thumb').hidden=false;$('sm-photohint').textContent='사진을 붙였어요. 문자 · 카톡을 골라 보내세요.';smPhotoUi()});
+  $('sm-img').src=smPhotoUrl;$('sm-thumb').hidden=false;$('sm-photohint').textContent=SM_PHOTO_HINT;smPhotoUi()});
 $('sm-photodel').onclick=()=>{smPhotoClear();$('sm-photohint').textContent='인수증 사진을 함께 보낼 수 있어요'};
 function downloadPhoto(file){const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
-$('sm-send').onclick=async()=>{
-  const text=$('sm-text').value, tel=(smTrip.clientPhone||'').replace(/\D/g,'');
-  if(smPhoto){
-    if(navigator.canShare&&navigator.canShare({files:[smPhoto]})){
-      try{await navigator.share({files:[smPhoto],text,title:'정산 문자'});markSent();$('smsheet').hidden=true;popOverlay('sms');toast('보냈어요 · 보낸 날을 기록했어요');return}
-      catch(err){if(err&&err.name==='AbortError')return}
-    }
-    // 사진을 함께 보낼 수 없는 휴대폰: 사진은 파일로 저장하고, 문자 앱은 글만 채워서 엶
-    downloadPhoto(smPhoto);toast('사진을 "다운로드" 폴더에 저장했어요 · 문자에서 사진을 첨부해 주세요');
-  }
-  markSent();location.href=`sms:${tel}?body=${encodeURIComponent(text)}`;
+// 사진 복사: 키보드 클립보드에서 바로 붙여 넣을 수 있게 (되는 휴대폰만 · 안 되면 조용히 넘어감) · 복사는 png만 돼서 바꿔서 넣음
+function copyPhoto(file){
+  try{if(!navigator.clipboard||!window.ClipboardItem)return;
+    const png=createImageBitmap(file).then(b=>{const c=document.createElement('canvas');c.width=b.width;c.height=b.height;c.getContext('2d').drawImage(b,0,0);return new Promise(r=>c.toBlob(r,'image/png'))});
+    navigator.clipboard.write([new ClipboardItem({'image/png':png})]).catch(()=>{})}catch(_){}
+}
+$('sm-send').onclick=()=>{
+  const text=$('sm-text').value, tel=(smTrip.clientPhone||'').replace(/\D/g,''), open=()=>{location.href=`sms:${tel}?body=${encodeURIComponent(text)}`};
+  markSent();
+  if(!smPhoto){open();return}
+  copyPhoto(smPhoto); downloadPhoto(smPhoto);
+  toast('사진을 휴대폰에 저장했어요 · 문자 창에서 ＋ → 갤러리 → 맨 앞 사진');
+  setTimeout(open,700); // 사진 저장이 시작된 뒤에 문자 창으로
 };
 $('sm-copy').onclick=async()=>{
   const ta=$('sm-text'); let ok=false;
@@ -2222,6 +2227,7 @@ $('cf').addEventListener('submit',e=>{
 // ---------- 업데이트 내용 (설정 맨 아래) ----------
 // 새 버전을 올릴 때 맨 위에 한 줄씩 추가 (v는 sw.js VERSION과 같게)
 const CHANGES=[
+  {v:'1.18.1',d:'11/28',items:['정산 문자에 사진을 붙여도 [문자 보내기]는 앱 고르는 창 없이 그 화주와의 문자 창으로 바로 열려요','사진은 휴대폰에 저장돼요 (갤러리 맨 앞) · 문자 창에서 ＋ → 갤러리 → 맨 앞 사진을 고르세요']},
   {v:'1.18.0',d:'11/27',items:['거래처 등록: 남은 돈 위 [거래처] · 설정 › 거래처 목록에서 화주 · 기사를 등록 (이름 · 전화만 있으면 돼요, 사업자번호 · 차량번호 · 계좌는 더보기)','처음 열면 지금까지 적은 화주 · 기사 이름으로 거래처 목록을 만들어 둬요 · 비슷한 이름은 [합치기]','운행 등록 화주 칸 옆 [거래처에서 고르기]: 고르면 전화 · 담당자가 채워져요 · 새 이름으로 저장하면 거래처로 등록할지 물어봐요','이름을 누르면 나오는 장부 맨 위에 등록 정보: 전화 걸기 · 계좌 · 사업자번호 복사 · [고치기] · [목록에서 숨기기]','계좌는 이 휴대폰에만 저장돼요 (휴대폰 바꿀 땐 백업 파일로 옮기세요)','정산 문자 [📷 사진 첨부]를 누르면 바로 갤러리가 열려요','주소 칸 아래 "전에 갔던 곳" 목록은 없앰']},
   {v:'1.17.2',d:'11/16',items:['달력에 맡긴 일이 있는 날은 보라색 점으로 표시','등록 연락처에 [+ 연락처 추가]: 화주 · 상차지 · 하차지마다 담당자와 연락처를 여러 명 넣을 수 있고, 자세히에서 모두 전화 · 번호 복사','문자 보내기에 [📷 사진 첨부]: 사진과 글을 휴대폰 공유 창(문자 · 카톡)으로 함께 보냄','등록의 화주 · 상차지 · 하차지 최근 목록은 없앰','설정 › 최근 작업 확인: 저장이 휴대폰 · 클라우드에 잘 됐는지 보고, 실패한 것은 [다시 올리기]']},
   {v:'1.17.1',d:'10/31',items:['줄 돈에 [돈 줌]: 기사에게 준 날짜 · 금액을 적으면 줄 돈이 줄어요 (덜 주면 남은 돈은 계속 줄 돈) · 장부에 +줌 기록','맡긴 일 등록: 상하차 담당자 · 선착불 · 착불 칸 없앰 · 메모는 안 적어도 돼요','맡긴 일로 깎인 운행에 "맡긴 일로 ○원 깎음" 표시 · 그림 문자 대신 아이콘 · 아래 창이 열리면 스샷 버튼 숨김']},
