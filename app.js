@@ -1775,7 +1775,8 @@ $('shsheet').addEventListener('click',e=>{
   setTimeout(()=>{openSms(t);if(f)setSmPhoto(f)},60);
 });
 $('sm-photodel').onclick=smPhotoClear;
-function downloadPhoto(file){const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
+// 저장 이름에 시각까지 넣음: 같은 이름이면 크롬이 "파일을 다시 다운로드하시겠습니까?"를 물어 저장이 멈춤
+function downloadPhoto(file){const d=new Date(),a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=`정산_${iso(d)}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.jpg`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 // 사진 복사: 키보드 클립보드에서 바로 붙여 넣을 수 있게 (되는 휴대폰만 · 안 되면 조용히 넘어감) · 복사는 png만 돼서 바꿔서 넣음
 function copyPhoto(file){
   try{if(!navigator.clipboard||!window.ClipboardItem)return;
@@ -2257,6 +2258,7 @@ $('cf').addEventListener('submit',e=>{
 // ---------- 업데이트 내용 (설정 맨 아래) ----------
 // 새 버전을 올릴 때 맨 위에 한 줄씩 추가 (v는 sw.js VERSION과 같게)
 const CHANGES=[
+  {v:'1.19.1',d:'11/28',items:['정산 문자 [문자 보내기]: "파일을 다시 다운로드하시겠습니까?" 창 없이 사진이 바로 저장돼요 (갤러리 맨 앞)']},
   {v:'1.19.0',d:'11/28',items:['갤러리에서 사진 › 공유 › 아빠장부: 어느 운행에 붙일지 고르면 그 화주의 정산 문자가 사진이 붙은 채로 열려요','공유 목록에 아빠장부가 안 보이면 하루쯤 지나 다시 보거나, 홈 화면 아이콘을 지우고 크롬에서 다시 설치하세요 (기록은 그대로예요)']},
   {v:'1.18.2',d:'11/28',items:['정산 문자 [📷 사진 첨부]: 고르는 창에 갤러리가 뜨도록 바꿈 (여러 장 골라도 첫 장만 붙어요)']},
   {v:'1.18.1',d:'11/28',items:['정산 문자에 사진을 붙여도 [문자 보내기]는 앱 고르는 창 없이 그 화주와의 문자 창으로 바로 열려요','사진은 휴대폰에 저장돼요 (갤러리 맨 앞) · 문자 창에서 ＋ → 갤러리 → 맨 앞 사진을 고르세요']},
