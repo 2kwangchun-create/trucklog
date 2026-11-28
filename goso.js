@@ -7,21 +7,40 @@ const xe=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','
 const has=v=>v!=null&&String(v).trim()!=='';
 const bx=v=>v?'■':'□';
 
-// ---- 기본 문장 (육하원칙 틀) · 【 】는 채워야 할 곳 ----
-const ph=(v,h)=>has(v)?String(v).trim():`【${h}】`;
-function purposeText(d){return `고소인은 피고소인을 ${ph(d.crime,'죄명, 예: 형법 제347조 제1항 사기죄')} 혐의로 고소하오니, 철저히 수사하여 엄중히 처벌하여 주시기 바랍니다.`}
+// ---- 육하원칙 몇 줄 → 고소취지 · 범죄사실 · 고소이유 문장 (빈 곳은 【 】로 남김) ----
+// 범죄사실은 경찰 문서처럼 "~하였다" 말투, 고소취지 · 고소이유는 "~습니다" 말투
+const cl=v=>has(v)?String(v).trim().replace(/[.。]+$/,''):'';
+const ph=(v,h)=>cl(v)||`【${h}】`;
+// 자주 쓰는 죄명: 법 조문 · 죄가 되는 이유 (고소이유 3번에 들어감)
+const CRIMES={
+  '사기':['형법 제347조 제1항','처음부터 약속을 지킬 생각이나 능력이 없으면서 고소인을 속여 재산상 이익을 얻었으므로'],
+  '횡령':['형법 제355조 제1항','고소인을 위하여 맡아 두던 재물을 마음대로 쓰거나 돌려주지 않았으므로'],
+  '폭행':['형법 제260조 제1항','고소인의 몸에 직접 힘을 가하였으므로'],
+  '모욕':['형법 제311조','다른 사람들이 알 수 있는 자리에서 고소인을 모욕하였으므로'],
+  '명예훼손':['형법 제307조','다른 사람들이 알 수 있는 자리에서 사실을 드러내어 고소인의 명예를 떨어뜨렸으므로'],
+  '협박':['형법 제283조 제1항','고소인에게 해를 끼치겠다고 알려 겁을 주었으므로'],
+};
+// 받침에 맞춰 "으로" · "로" (받침 없거나 ㄹ이면 "로")
+const ro=s=>{const c=(s||'').charCodeAt(s.length-1)-0xAC00;return c>=0&&c<11172&&c%28&&c%28!==8?'으로':'로'};
+const crimeOf=d=>{const n=cl(d.crime).replace(/죄$/,''), k=CRIMES[n];return {n, law:k&&k[0], why:k&&k[1]}};
+const where=v=>{const s=cl(v);return !s?'【어디서: 장소 또는 전화 · 문자 · 메신저】에서':/(에서|으?로|에게|통해|통하여)$/.test(s)?s:s+'에서'};
+function purposeText(d){const c=crimeOf(d);
+  return `고소인은 피고소인을 ${c.n?(c.law?`${c.n}(${c.law})`:c.n):'【죄명】'} 혐의로 고소하오니, 철저히 수사하여 엄중히 처벌하여 주시기 바랍니다.`}
 function factsText(d){
-  const w=d.w||{}, blank=!['who','when','where','how','truth','why','what'].some(k=>has(w[k]));
-  return `피고소인은 ${ph(w.who,'누가: 피고소인의 직업 · 고소인과의 관계')}인 사람입니다.\n\n`
-    +`피고소인은 ${ph(w.when,'언제: 20○○. ○. ○. ○○:○○경')} ${ph(w.where,'어디서: 범행 장소의 주소 또는 전화 · 문자 · 메신저')}에서, 고소인에게 ${ph(w.how,'어떻게: 피고소인이 한 말과 행동을 구체적으로')}.\n\n`
-    +(blank||has(w.truth)?`그러나 사실은 ${ph(w.truth,'피고소인의 말이나 행동이 거짓이거나 위법한 이유')}였습니다.\n\n`:'')
-    +`피고소인은 이처럼 ${ph(w.why,'왜: 범행 목적, 예: 금전을 편취할 목적')}으로, 고소인에게 ${ph(w.what,'무엇을: 언제, 어떤 방법으로, 얼마의 금전 또는 어떤 피해를 입게 했는지')}의 피해를 입게 하였습니다.\n\n`
-    +`이로써 피고소인은 ${ph(d.crime,'죄명')}의 죄를 범하였습니다.`;
+  const w=d.w||{}, c=crimeOf(d);
+  return `피고소인은 ${ph(w.who,'누가: 상대방이 누구인지 · 나와의 관계')}이다.\n\n`
+    +`피고소인은 ${ph(w.when,'언제: 20○○. ○. ○.경')} ${where(w.where)} 고소인에게 ${ph(w.how,'어떻게: 상대방이 한 말과 행동')}.\n\n`
+    +(has(w.truth)?`그러나 사실은 ${cl(w.truth)}.\n\n`:'')
+    +`피고소인은 ${has(w.why)?cl(w.why)+' ':''}이와 같은 행위를 하여, 고소인에게 ${ph(w.what,'무엇을: 피해 금액 · 물건 · 다친 곳')}의 피해를 입게 하였다.\n\n`
+    +`이로써 피고소인은 ${c.n?(c.law?`${c.law}의 ${c.n}죄`:`${c.n}죄`):'【죄명】의 죄'}를 범하였다.`;
 }
-const REASON='1. 범행 경위 — 고소인과 피고소인은 【알게 된 시기와 경위】로 알게 되었고, 【사건 전까지의 관계】. 피고소인은 이 관계를 이용하여 【범행에 이르게 된 정황】.\n'
-  +'2. 범행 후 정황 — 고소인은 【언제】 피해 사실을 알고 피고소인에게 【반환 요구 · 항의 등 조치】하였으나, 피고소인은 【연락 두절 · 변명 · 책임 회피 등 태도】를 보이고 있습니다.\n'
-  +'3. 범죄 성립 — 위 행위는 【죄명】의 구성요건인 【예: 기망행위, 착오, 처분행위, 재산상 이익】을 모두 충족합니다.\n'
-  +'4. 처벌의 필요성 — 고소인은 이 사건으로 【금전적 · 정신적 피해】를 입었고 피해는 아직 회복되지 않았습니다. 피고소인이 반성하지 않고 있어 추가 피해를 막기 위해 엄정한 처벌을 바라며 이 고소에 이르게 되었습니다.';
+function reasonText(d){
+  const w=d.w||{}, c=crimeOf(d), what=ph(w.what,'피해 내용'), who=ph(w.who,'상대방');
+  return `1. 범행 경위 — 피고소인은 ${who}${ro(who)}서, ${ph(w.when,'언제')} 고소인에게 ${ph(w.how,'상대방이 한 말과 행동')}.${c.n==='사기'||c.n==='횡령'?' 고소인은 피고소인의 말을 믿고 그대로 따랐습니다.':''}\n`
+    +`2. 범행 후 정황 — 고소인은 피고소인에게 여러 차례 피해 회복을 요구하였으나, 피고소인은 ${cl(w.after)||'지금까지 이에 응하지 않고 있습니다'}.\n`
+    +`3. 범죄 성립 — 피고소인은 ${c.why||'위와 같은 행위를 하였으므로'}, ${c.n?(c.law?`${c.law}의 ${c.n}죄`:`${c.n}죄`):'【죄명】'}에 해당합니다.\n`
+    +`4. 처벌의 필요성 — 고소인은 이 사건으로 ${what}의 피해를 입었고, 피해는 아직 회복되지 않았습니다. 피고소인이 잘못을 뉘우치지 않고 있어 엄정한 처벌을 바라며 이 고소에 이르게 되었습니다.`;
+}
 
 // ---- zip 풀기 (DeflateStream) · 묶기 (압축 없이) ----
 async function unzip(buf){
@@ -104,9 +123,10 @@ function fill(files,d){
   // 3~5. 고소취지 · 범죄사실 · 고소이유
   block(38,43,'A','H',has(d.purpose)?d.purpose:purposeText(d),70);
   block(45,52,'A','H',has(d.facts)?d.facts:factsText(d),70);
-  block(58,68,'A','H',has(d.reason)?d.reason:REASON,70);
+  block(58,68,'A','H',has(d.reason)?d.reason:reasonText(d),70);
   // 6. 증거자료
-  if(d.evid){relabel('A75',`${bx(d.evid==='none')} 고소인은 고소인의 진술 외에 제출할 증거가 없습니다.`);relabel('A76',`${bx(d.evid==='yes')} 고소인은 고소인의 진술 외에 제출할 증거가 있습니다.`)}
+  const evid=d.evid||([d.docs,d.items].some(L=>L&&Object.values(L).some(e=>e&&has(e.name)))?'yes':''); // 증거를 적었으면 "있습니다"
+  if(evid){d=Object.assign({},d,{evid});relabel('A75',`${bx(d.evid==='none')} 고소인은 고소인의 진술 외에 제출할 증거가 없습니다.`);relabel('A76',`${bx(d.evid==='yes')} 고소인은 고소인의 진술 외에 제출할 증거가 있습니다.`)}
   // 7. 관련사건
   if(d.dup)relabel('C83',`제출하였던 사실이 있습니다 ${bx(d.dup==='y')} / 없습니다 ${bx(d.dup==='n')}`);
   if(d.crim)relabel('C85',`이나 경찰서에서 수사 중에 있습니다 ${bx(d.crim==='y')} / 수사 중에 있지 않습니다 ${bx(d.crim==='n')}`);
@@ -140,7 +160,7 @@ async function build(d){
   if(!tpl){const r=await fetch('goso-template.xlsx');if(!r.ok)throw new Error('양식 파일을 못 불러왔어요');tpl=await unzip(await r.arrayBuffer())}
   return zip(fill(tpl,d));
 }
-return {unzip,zip,fill,build,purposeText,factsText,REASON};
+return {unzip,zip,fill,build,purposeText,factsText,reasonText,CRIMES};
 })();
 if(typeof module!=='undefined')module.exports=Goso;
 
@@ -148,18 +168,18 @@ if(typeof module!=='undefined')module.exports=Goso;
 if(typeof document!=='undefined')(()=>{
 // 칸 목록: [이름, 제목, 종류, 안내] · 이름의 점(.)은 묶음 (c.name = 고소인 성명)
 const T='text', TEL='tel', AREA='area';
+// 맨 위 육하원칙만 쓰면 고소취지 · 범죄사실 · 고소이유는 자동으로 써짐 · 나머지 묶음은 접혀 있음
 const SEC=[
-  ['1. 고소인',[['c.name','성명 (회사면 상호 · 대표자)'],['c.rrn','주민등록번호 (회사면 법인등록번호)'],['c.addr','주소 (현 거주지)'],['c.job','직업'],['c.office','사무실 주소'],
+  ['육하원칙 — 이것만 쓰면 돼요',[['#crime'],['w.who','누가 — 상대방은 누구인가요?','text','예: 대한물류 배차 담당자'],['w.when','언제','text','예: 2026. 9. 3.경'],
+    ['w.where','어디서','text','예: 평택시 ○○물류 사무실 / 전화로'],['w.how','어떻게 — 상대방이 한 말과 행동',AREA,'예: "운임은 다음 달 10일에 꼭 주겠다"고 말하며 운송을 맡겼다'],
+    ['w.what','무엇을 — 피해 내용','text','예: 받지 못한 운임 650,000원'],['w.why','왜 — 상대방은 왜 그랬나요? (몰라도 돼요)','text','예: 처음부터 운임을 줄 생각 없이'],
+    ['w.after','그 뒤 상대방은? (몰라도 돼요)','text','예: 전화를 받지 않고 연락을 피하고 있다'],['#preview']]],
+  ['1. 고소인 (나)',[['c.name','성명 (회사면 상호 · 대표자)'],['c.rrn','주민등록번호 (회사면 법인등록번호)'],['c.addr','주소 (현 거주지)'],['c.job','직업'],['c.office','사무실 주소'],
     ['c.mobile','휴대폰',TEL],['c.home','자택 전화',TEL],['c.work','사무실 전화',TEL],['c.email','이메일','email'],
     ['c.agent','대리인이 대신 고소하나요?',[['','아니요'],['legal','법정대리인'],['lawyer','변호사']]],['c.agentName','대리인 성명'],['c.agentPhone','대리인 연락처',TEL]]],
-  ['2. 피고소인',[['a.name','성명'],['a.rrn','주민등록번호'],['a.addr','주소'],['a.job','직업'],['a.office','사무실 주소'],['a.mobile','휴대폰',TEL],['a.home','자택 전화',TEL],['a.work','사무실 전화',TEL],['a.email','이메일','email'],
+  ['2. 피고소인 (상대방)',[['a.name','성명'],['a.rrn','주민등록번호'],['a.addr','주소'],['a.job','직업'],['a.office','사무실 주소'],['a.mobile','휴대폰',TEL],['a.home','자택 전화',TEL],['a.work','사무실 전화',TEL],['a.email','이메일','email'],
     ['a.etc','기타사항',AREA,'이름을 모르면 성별 · 나이대 · 외모 · 인상착의, 나와의 관계'],]],
-  ['3. 고소취지',[['crime','죄명','text','예: 사기 · 횡령 · 폭행 · 모욕'],['purpose','고소취지',AREA,'비워 두면 죄명으로 자동으로 써요']]],
-  ['4. 범죄사실 (육하원칙)',[['w.who','누가 — 피고소인은 어떤 사람인가요?','text','예: ○○물류 배차 담당자로 고소인과 3년간 거래한'],['w.when','언제','text','예: 2026. 9. 3. 14:00경'],['w.where','어디서','text','예: 평택시 ○○동 ○○물류 사무실 / 전화로'],
-    ['w.how','어떻게 — 상대방이 한 말과 행동',AREA,'예: "운임은 다음 달 10일에 꼭 주겠다"고 말하며 운송을 맡겼다'],['w.truth','실제로는 — 무엇이 거짓이었나요? (없으면 비워 두기)',AREA],
-    ['w.why','왜 — 목적','text','예: 운임을 주지 않을 목적'],['w.what','무엇을 — 피해 내용','text','예: 2026. 9. 3.부터 9. 20.까지 운송 5회, 운임 합계 1,850,000원'],
-    ['#make','육하원칙으로 범죄사실 문장 만들기'],['facts','범죄사실 (직접 고쳐도 돼요)',AREA,'위 칸을 채우고 [문장 만들기]를 누르거나, 비워 두면 위 칸으로 자동으로 써요']]],
-  ['5. 고소이유',[['reason','고소이유',AREA,'범행 경위 · 범행 후 정황 · 고소하게 된 이유']]],
+  ['3~5. 자동으로 쓴 문장 직접 고치기',[['#own'],['purpose','고소취지',AREA],['facts','범죄사실',AREA],['reason','고소이유',AREA]]],
   ['6. 증거자료',[['evid','내 진술 말고 낼 증거가 있나요?',[['none','없어요'],['yes','있어요']]],['#docs'],['#items'],
     ['wit.name','참고인 · 목격자 성명'],['wit.rrn','참고인 주민등록번호'],['wit.home','참고인 자택 주소'],['wit.work','참고인 직장'],['wit.job','참고인 직업'],['wit.mobile','참고인 휴대폰',TEL],['wit.proof','참고인으로 입증하려는 내용',AREA],
     ['other','기타 증거',AREA]]],
@@ -171,14 +191,20 @@ const EV=[['docs','증거서류 (진술서 · 차용증 · 이체내역 · 문�
 const KEY='goso';
 const has=v=>v!=null&&String(v).trim()!=='';
 let d={};
-const fresh=()=>({reason:Goso.REASON}); // 고소이유는 틀을 미리 넣어 둠
-const load=()=>{try{d=JSON.parse(ls.get(KEY)||'')||fresh()}catch(_){d=fresh()}};
+const fresh=()=>({dup:'n',crim:'n',civil:'n'}); // 관련사건은 "없음"으로 미리 골라 둠 (바꿀 수 있음)
+const AUTO={purpose:'purposeText',facts:'factsText',reason:'reasonText'};
+const load=()=>{try{d=JSON.parse(ls.get(KEY)||'')||fresh()}catch(_){d=fresh()}
+  if(/^1\. 범행 경위 — 고소인과 피고소인은 【/.test(d.reason||''))d.reason=''}; // 예전 버전이 미리 넣던 고소이유 틀은 지워서 자동으로
 const save=()=>ls.set(KEY,JSON.stringify(d));
 const getP=p=>p.split('.').reduce((o,k)=>o&&o[k],d);
 const setP=(p,v)=>{const ks=p.split('.'),last=ks.pop();ks.reduce((o,k)=>o[k]||(o[k]={}),d)[last]=v};
 const segH=(name,opts,cur)=>`<div class="seg${opts.length===2?' kind':''}" data-seg="${name}">`+opts.map(([v,l])=>`<button type="button" data-val="${v}" aria-pressed="${(cur||'')===v}">${l}</button>`).join('')+'</div>';
 function fieldH([name,label,kind,hint]){
-  if(name==='#make')return `<button type="button" class="btn ghost" id="gs-make">${label}</button>`;
+  if(name==='#crime'){const cur=(d.crime||'').trim();
+    return `<div class="field"><label for="gs-crime">무슨 죄인가요?</label>${segH('crime',Object.keys(Goso.CRIMES).map(k=>[k,k]),cur)}`
+      +`<input id="gs-crime" name="crime" type="text" autocomplete="off" value="${esc(cur)}" placeholder="다른 죄면 직접 적기 (모르면 비워 두기)"></div>`}
+  if(name==='#preview')return `<div class="field"><span class="lab">이렇게 들어가요</span><div class="gsprev" id="gs-prev"></div></div>`;
+  if(name==='#own')return `<p class="hint small">비워 두면 위 육하원칙으로 자동으로 써요. 여기에 적으면 적은 글이 그대로 들어가요.</p>`;
   if(name==='#docs'||name==='#items'){const [k,title,who]=EV.find(e=>'#'+e[0]===name), list=d[k]||[];
     return `<div class="field"><span class="lab">${title}</span>`+[0,1,2,3,4].map(i=>{const e=list[i]||{};
       return `<div class="gsev"><div class="gsrow"><input type="text" name="${k}.${i}.name" value="${esc(e.name||'')}" placeholder="${i+1}. 증거 이름" aria-label="${i+1}번 증거"><input type="text" name="${k}.${i}.who" value="${esc(e.who||'')}" placeholder="${who}" aria-label="${i+1}번 ${who}"></div>`
@@ -188,11 +214,17 @@ function fieldH([name,label,kind,hint]){
   const id='gs-'+name.replace(/\./g,'-');
   const ctl=kind===AREA?`<textarea id="${id}" name="${name}" rows="5"${hint?` placeholder="${esc(hint)}"`:''}>${esc(v||'')}</textarea>`
     :`<input id="${id}" name="${name}" value="${esc(v||'')}" ${kind===TEL?'type="tel" class="phone" inputmode="tel"':kind==='date'?'type="date"':kind==='email'?'type="text" inputmode="email" autocomplete="off"':'type="text" autocomplete="off"'}${hint&&kind!==AREA?` placeholder="${esc(hint)}"`:''}>`;
-  const note=(name==='purpose'||name==='facts')?`<small class="hint small">${esc(hint)}</small>`:''; // 자동으로 써 주는 칸은 글로도 알려 줌
-  return `<div class="field"><label for="${id}">${label}</label>${ctl}${note}</div>`;
+  return `<div class="field"><label for="${id}">${label}</label>${ctl}</div>`;
+}
+// 미리보기 · 직접 고치기 칸의 흐린 글씨: 지금 육하원칙으로 자동으로 쓴 문장
+function refresh(){
+  const t=k=>has(d[k])?d[k]:Goso[AUTO[k]](d);
+  if($('gs-prev'))$('gs-prev').textContent=`[고소취지]\n${t('purpose')}\n\n[범죄사실]\n${t('facts')}\n\n[고소이유]\n${t('reason')}`;
+  Object.keys(AUTO).forEach(k=>{const el=$('gs-'+k);if(el)el.placeholder=Goso[AUTO[k]](d)});
 }
 function render(){
   $('gs-form').innerHTML=SEC.map(([title,fs],i)=>`<details class="gosec"${i===0?' open':''}><summary>${title}</summary>${fs.map(fieldH).join('')}</details>`).join('');
+  refresh();
 }
 const box=document.createElement('div');
 box.className='sheet'; box.id='gosheet'; box.hidden=true; box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true'); box.setAttribute('aria-labelledby','gs-h');
@@ -209,30 +241,34 @@ function fromTrip(t){
   if(!has(d.c.name))d.c.name=p.name||''; if(!has(d.c.mobile))d.c.mobile=p.phone||''; if(!has(d.c.job))d.c.job='화물운송업';
   d.a.name=t.clientName||t.client||''; d.a.mobile=t.clientPhone||'';
   if(t.client)d.a.etc=`화주 회사: ${t.client}${t.clientName?` (담당자 ${t.clientName})`:''}`;
-  Object.assign(d.w,{who:`${t.client?`화주 ${t.client}${t.clientName?'의 담당자':''}`:'화주'}로, 고소인에게 화물 운송을 맡긴`,
+  if(!has(d.crime))d.crime='사기'; // 운임을 안 주는 일은 보통 사기로 고소 (바꿀 수 있음)
+  Object.assign(d.w,{who:`고소인에게 화물 운송을 맡긴 화주 ${t.client||''}${t.clientName?'의 담당자':''}`.replace(/\s+$/,''),
     when:`${dt[0]}. ${dt[1]}. ${dt[2]}.경`, where:'',
     how:`${cities(t,'from')}에서 ${cities(t,'to')}까지 화물 운송을 맡기면서 운송이 끝나면 운임 ${won(t.amount)}을 지급하겠다고 하였다`,
     what:due&&due!==t.amount?`받지 못한 운임 ${won(due)} (운임 ${won(t.amount)} 중)`:`받지 못한 운임 ${won(due||t.amount)}`});
-  d.facts=''; // 비워 두면 위 칸으로 자동으로 씀
+  d.purpose=d.facts=d.reason=''; // 비워 두면 육하원칙으로 자동으로 씀
   save(); return old;
 }
 function open(t){load();const old=t?fromTrip(t):null;render();box.hidden=false;pushOverlay({goso:true});
-  if(old)toast(`${t.client||'이 운행'} 내용으로 피고소인 · 범죄사실 칸을 채웠어요`,()=>{d=JSON.parse(old);save();render()})}
+  if(old)toast(`${t.client||'이 운행'} 내용으로 육하원칙 · 피고소인 칸을 채웠어요`,()=>{d=JSON.parse(old);save();render()})}
 Goso.open=open;
 function close(){box.hidden=true;popOverlay('goso')}
 window.addEventListener('popstate',()=>{if(!box.hidden&&!(history.state&&history.state.goso))box.hidden=true});
 const sBtn=$('s-goso'); if(sBtn)sBtn.onclick=()=>open();
-box.addEventListener('input',e=>{const n=e.target.name;if(!n)return;setP(n,e.target.value);save()});
+box.addEventListener('input',e=>{const n=e.target.name;if(!n)return;setP(n,e.target.value);save();
+  if(n==='crime')box.querySelectorAll('[data-seg="crime"] button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.val===e.target.value.trim()));
+  refresh()});
 box.addEventListener('click',async e=>{
   if(e.target===box||e.target.closest('#gs-close')){close();return}
   const sb=e.target.closest('[data-seg] button');
   if(sb){const g=sb.parentNode, v=getP(g.dataset.seg)===sb.dataset.val&&sb.dataset.val?'':sb.dataset.val; // 다시 누르면 선택 풀기
-    setP(g.dataset.seg,v); save(); g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.val===v)); return}
-  if(e.target.closest('#gs-make')){const t=$('gs-facts'), go=()=>{d.facts=Goso.factsText(d);t.value=d.facts;save();toast('범죄사실 문장을 만들었어요. 【 】 부분을 채워 주세요')};
-    if(has(t.value)){const old=t.value;go();toast('범죄사실 문장을 새로 만들었어요',()=>{d.facts=old;t.value=old;save()})}else go(); return}
+    setP(g.dataset.seg,v); save(); g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.val===v));
+    if(g.dataset.seg==='crime')$('gs-crime').value=v;
+    refresh(); return}
   if(e.target.closest('#gs-reset')){const old=JSON.stringify(d);d=fresh();save();render();toast('처음부터 다시 적어요',()=>{d=JSON.parse(old);save();render()});return}
   if(e.target.closest('#gs-xlsx')){const b=e.target.closest('#gs-xlsx');b.disabled=true;
-    try{const r=await giveFile(await Goso.build(d),`고소장_${todayIso}.xlsx`,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',true);
+    // 제출일을 안 적었으면 오늘
+    try{const r=await giveFile(await Goso.build(Object.assign({},d,{date:d.date||todayIso})),`고소장_${todayIso}.xlsx`,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',true);
       if(r!=='cancel')toast(r==='shared'?'고소장 엑셀을 보냈어요':'고소장 엑셀을 "다운로드" 폴더에 저장했어요')}
     catch(err){toast('엑셀을 만들지 못했어요. 인터넷을 켜고 다시 해 주세요')}
     finally{b.disabled=false}}
