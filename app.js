@@ -1728,7 +1728,7 @@ function markSent(){
 // 사진은 휴대폰에 저장(갤러리 맨 앞)하고 복사해 둔 뒤, 문자 창은 번호 · 글을 채워서 엶 → 문자 창에서 사진만 붙이면 됨
 let smPhoto=null, smPhotoUrl='';
 const SM_PHOTO_HINT='[문자 보내기]를 누르면 사진이 휴대폰에 저장되고 문자 창이 열려요. 문자 창에서 ＋ → 갤러리 → 맨 앞 사진을 고르세요.';
-function smPhotoClear(){smPhoto=null;if(smPhotoUrl)URL.revokeObjectURL(smPhotoUrl);smPhotoUrl='';$('sm-img').removeAttribute('src');$('sm-thumb').hidden=true;smPhotoUi()}
+function smPhotoClear(){smPhoto=null;if(smPhotoUrl)URL.revokeObjectURL(smPhotoUrl);smPhotoUrl='';$('sm-img').removeAttribute('src');$('sm-thumb').hidden=true;$('sm-photohint').innerHTML='갤러리에서 사진을 고르고 <b>공유 → 아빠장부</b>로 보내도 돼요';smPhotoUi()}
 function smPhotoUi(){$('sm-send').textContent='문자 보내기'}
 async function shrinkPhoto(file){
   const url=URL.createObjectURL(file);
@@ -1741,12 +1741,40 @@ async function shrinkPhoto(file){
 }
 // 사진 첨부: 버튼이 파일 칸의 label이라 누르면 휴대폰이 바로 사진 고르기를 엶 (숨긴 칸을 스크립트로 누르면 일부 휴대폰에서 안 열림)
 // 칸은 '여러 장 고르기'(multiple): 아버지 휴대폰(갤럭시)에선 이렇게 해야 고르는 창에 갤러리가 뜸 · 여러 장 골라도 첫 장만 씀
-$('sm-file').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+async function setSmPhoto(f){
   $('sm-photohint').textContent='사진을 줄이는 중이에요…';
   try{smPhoto=await shrinkPhoto(f)}catch(_){smPhoto=null;$('sm-photohint').textContent='사진을 불러오지 못했어요. 다른 사진을 골라 주세요.';return}
   if(smPhotoUrl)URL.revokeObjectURL(smPhotoUrl);smPhotoUrl=URL.createObjectURL(smPhoto);
-  $('sm-img').src=smPhotoUrl;$('sm-thumb').hidden=false;$('sm-photohint').textContent=SM_PHOTO_HINT;smPhotoUi()});
-$('sm-photodel').onclick=()=>{smPhotoClear();$('sm-photohint').textContent='인수증 사진을 함께 보낼 수 있어요'};
+  $('sm-img').src=smPhotoUrl;$('sm-thumb').hidden=false;$('sm-photohint').textContent=SM_PHOTO_HINT;smPhotoUi()}
+$('sm-file').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)setSmPhoto(f)});
+// 갤러리 › 공유 › 아빠장부로 들어온 사진 (서비스 워커가 'trucklog-share'에 잠깐 보관 · 주소 ?share=1)
+// → 어느 운행에 붙일지 고르기(못 받은 것 · 최근 것 먼저) → 그 운행의 정산 문자를 사진이 붙은 채로 엶
+let shPhoto=null;
+async function takeShared(){
+  if(!/[?&]share=1/.test(location.search))return;
+  history.replaceState(history.state,'',location.pathname); // 새로고침해도 다시 안 뜨게 주소에서 뺌
+  try{const c=await caches.open('trucklog-share'),r=await c.match('./shared-photo');await c.delete('./shared-photo');
+    if(r){const b=await r.blob();shPhoto=new File([b],'공유사진.jpg',{type:b.type||'image/jpeg'})}}catch(_){}
+  if(!shPhoto){toast('사진을 받지 못했어요. 갤러리에서 다시 공유해 주세요.');return}
+  openShare();
+}
+function shareList(){return trips.filter(t=>t.client&&t.amount>0).sort((a,b)=>(owes(b)-owes(a))||byNew(a,b)).slice(0,30)}
+function openShare(){
+  $('sh-img').src=URL.createObjectURL(shPhoto);
+  const L=shareList();
+  $('sh-list').innerHTML=L.length?L.map(t=>`<button type="button" data-shpick="${esc(t.id)}"><span class="num">${md(t.date)}</span><b>${esc(t.client)}</b><span>${esc(cities(t,'from'))} → ${esc(cities(t,'to'))}</span><small class="num ${owes(t)?'c-due':'c-paid'}">${owes(t)?short(left(t))+'원 미수':'받음'}</small></button>`).join('')
+    :'<div class="empty">사진을 붙일 운행이 없어요. 먼저 운행을 등록해 주세요.</div>';
+  $('shsheet').hidden=false; pushOverlay({shsheet:true});
+}
+function closeShare(){$('shsheet').hidden=true;popOverlay('shsheet')}
+$('sh-close').onclick=()=>{closeShare();shPhoto=null};
+$('shsheet').addEventListener('click',e=>{
+  if(e.target===$('shsheet')){closeShare();shPhoto=null;return}
+  const b=e.target.closest('[data-shpick]'); if(!b)return;
+  const t=store.get(b.dataset.shpick), f=shPhoto; shPhoto=null; closeShare();
+  setTimeout(()=>{openSms(t);if(f)setSmPhoto(f)},60);
+});
+$('sm-photodel').onclick=smPhotoClear;
 function downloadPhoto(file){const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
 // 사진 복사: 키보드 클립보드에서 바로 붙여 넣을 수 있게 (되는 휴대폰만 · 안 되면 조용히 넘어감) · 복사는 png만 돼서 바꿔서 넣음
 function copyPhoto(file){
@@ -1898,6 +1926,7 @@ window.addEventListener('popstate',e=>{
   if(!$('gvsheet').hidden&&!s.gvsheet)$('gvsheet').hidden=true;
   if(!$('pfsheet').hidden&&!s.pfsheet)$('pfsheet').hidden=true;
   if(!$('pqsheet').hidden&&!s.pqsheet)$('pqsheet').hidden=true;
+  if(!$('shsheet').hidden&&!s.shsheet)$('shsheet').hidden=true;
   if(!$('pksheet').hidden&&!s.pksheet)$('pksheet').hidden=true;
   if(!$('ppsheet').hidden&&!s.ppsheet&&!s.csheet&&!s.pfsheet)$('ppsheet').hidden=true;
   if(!$('taxsheet').hidden&&!s.tsheet)$('taxsheet').hidden=true;
@@ -2228,6 +2257,7 @@ $('cf').addEventListener('submit',e=>{
 // ---------- 업데이트 내용 (설정 맨 아래) ----------
 // 새 버전을 올릴 때 맨 위에 한 줄씩 추가 (v는 sw.js VERSION과 같게)
 const CHANGES=[
+  {v:'1.19.0',d:'11/28',items:['갤러리에서 사진 › 공유 › 아빠장부: 어느 운행에 붙일지 고르면 그 화주의 정산 문자가 사진이 붙은 채로 열려요','공유 목록에 아빠장부가 안 보이면 하루쯤 지나 다시 보거나, 홈 화면 아이콘을 지우고 크롬에서 다시 설치하세요 (기록은 그대로예요)']},
   {v:'1.18.2',d:'11/28',items:['정산 문자 [📷 사진 첨부]: 고르는 창에 갤러리가 뜨도록 바꿈 (여러 장 골라도 첫 장만 붙어요)']},
   {v:'1.18.1',d:'11/28',items:['정산 문자에 사진을 붙여도 [문자 보내기]는 앱 고르는 창 없이 그 화주와의 문자 창으로 바로 열려요','사진은 휴대폰에 저장돼요 (갤러리 맨 앞) · 문자 창에서 ＋ → 갤러리 → 맨 앞 사진을 고르세요']},
   {v:'1.18.0',d:'11/27',items:['거래처 등록: 남은 돈 위 [거래처] · 설정 › 거래처 목록에서 화주 · 기사를 등록 (이름 · 전화만 있으면 돼요, 사업자번호 · 차량번호 · 계좌는 더보기)','처음 열면 지금까지 적은 화주 · 기사 이름으로 거래처 목록을 만들어 둬요 · 비슷한 이름은 [합치기]','운행 등록 화주 칸 옆 [거래처에서 고르기]: 고르면 전화 · 담당자가 채워져요 · 새 이름으로 저장하면 거래처로 등록할지 물어봐요','이름을 누르면 나오는 장부 맨 위에 등록 정보: 전화 걸기 · 계좌 · 사업자번호 복사 · [고치기] · [목록에서 숨기기]','계좌는 이 휴대폰에만 저장돼요 (휴대폰 바꿀 땐 백업 파일로 옮기세요)','정산 문자 [📷 사진 첨부]를 누르면 바로 갤러리가 열려요','주소 칸 아래 "전에 갔던 곳" 목록은 없앰']},
@@ -2493,4 +2523,5 @@ window.addEventListener('online',renderSettings);window.addEventListener('offlin
   }
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(_){}
   Cloud.init();
+  takeShared();
 })();

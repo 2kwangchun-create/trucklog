@@ -2,7 +2,7 @@
    - 앱 파일은 저장해 두고 바로 띄운 뒤, 인터넷이 되면 뒤에서 새 파일로 바꿔 둡니다.
      (앱을 고쳐서 올리면, 앱을 열 때 새 버전을 받아 바로 바꿔요 — app.js의 Updater)
    - 기록 데이터는 여기서 다루지 않습니다 (휴대폰 저장소 + 클라우드). */
-const VERSION = '1.18.2';
+const VERSION = '1.19.0';
 const SHELL = 'trucklog-shell-' + VERSION;
 const RUNTIME = 'trucklog-runtime';
 const FILES = ['./', './index.html', './app.js', './firebase-config.js', './manifest.webmanifest',
@@ -37,6 +37,17 @@ function staleWhileRevalidate(e, cacheName, matchOpts) {
 }
 
 self.addEventListener('fetch', e => {
+  // 갤러리 › 공유 › 아빠장부: 공유한 사진을 잠깐 보관해 두고 앱을 엶 → app.js가 꺼내서 운행을 고르게 하고 정산 문자에 붙임
+  if (e.request.method === 'POST' && new URL(e.request.url).pathname.endsWith('/share')) {
+    e.respondWith((async () => {
+      try {
+        const f = (await e.request.formData()).getAll('photo').find(x => x && x.size);
+        if (f) await (await caches.open('trucklog-share')).put('./shared-photo', new Response(f, { headers: { 'Content-Type': f.type || 'image/jpeg' } }));
+      } catch (_) {}
+      return Response.redirect('./?share=1', 303);
+    })());
+    return;
+  }
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin === self.location.origin) {
