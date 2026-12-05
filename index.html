@@ -157,6 +157,7 @@ html[data-text="l"] .titlebtn.long{font-size:17px}.todaybtn{padding:0 10px}
 /* 남은 돈 › 기사: 사람마다 남은 돈 하나 */
 .drvrow{display:grid;grid-template-columns:1fr auto;gap:3px 10px;align-items:center;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:12px 14px;margin-top:8px;font:inherit;color:var(--fg);cursor:pointer}
 .drvrow b{font-size:17px}
+.btn.linkish.pfdel{color:var(--late)}
 /* 최근 작업 확인 */
 .actlist{display:flex;flex-direction:column;margin-top:6px}
 .act{padding:10px 0;border-top:1px solid var(--line)}
@@ -1336,6 +1337,7 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
       <p class="errline" id="pf-err" hidden></p>
       <div class="btnrow"><button type="submit" class="btn" id="pf-save">저장</button><button type="button" class="btn ghost" id="pf-cancel">취소</button></div>
       <button type="button" class="btn linkish" id="pf-hide" hidden>목록에서 숨기기</button>
+      <button type="button" class="btn linkish pfdel" id="pf-del" hidden>거래처 삭제</button>
     </form>
   </div>
 </div>
