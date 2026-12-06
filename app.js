@@ -1421,7 +1421,7 @@ $('gv-ok').onclick=()=>{const a=Number($('gv-amt').value.replace(/\D/g,''));if(!
 let ppHidOpen=false;
 const tagChips=p=>(hasTag(p,'client')?'<span class="chip tc">화주</span>':'')+(hasTag(p,'driver')?'<span class="chip td">기사</span>':'');
 function ppRow(p){const b=personBal(p.client),c=b<0?'c-sub':b>0?'c-due':'c-paid';
-  return `<div class="drvrow${b<0?' owe':''}" data-do="client" data-c="${esc(p.client)}" role="button" tabindex="0"><b>${esc(p.client)}${tagChips(p)}</b><span class="bal num ${c}">${b?won(Math.abs(b)):'0원'}<small>${b<0?'줄 돈':b>0?'받을 돈':'남은 돈 없음'}</small></span><small>${esc([p.per.phone,p.per.manager,p.per.carNo].filter(Boolean).join(' · ')||'전화 없음')}</small></div>`}
+  return `<div class="drvrow${b<0?' owe':''}" data-do="client" data-c="${esc(p.client)}" role="button" tabindex="0"><b>${esc(p.client)}${tagChips(p)}</b><span class="bal num ${c}">${b?won(Math.abs(b)):'0원'}<small>${b<0?'줄 돈':b>0?'받을 돈':'남은 돈 없음'}</small></span><small class="ppsm">${esc([p.per.phone,p.per.manager,p.per.carNo].filter(Boolean).join(' · ')||'전화 없음')}</small><button type="button" class="ppdel" data-ppdel="${esc(p.id)}" aria-label="${esc(p.client)} 거래처 삭제"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button></div>`}
 function renderPeople(){
   const q=sNorm($('pp-q').value), all=shownPeople(), hid=[...PBY.values()].filter(p=>p.per.hidden);
   const hit=p=>!q||sNorm(p.client).includes(q)||sNorm(p.per.phone).includes(q)||parseJ(p.per.phones,[]).some(x=>sNorm(x.p).includes(q)||sNorm(x.n).includes(q))||sNorm(p.per.manager).includes(q);
@@ -1441,6 +1441,7 @@ $('pp-close').onclick=closePeople;
 $('pp-add').onclick=()=>openPForm(null,{name:$('pp-q').value.trim()});
 $('ppsheet').addEventListener('click',e=>{
   if(e.target===$('ppsheet')){closePeople();return}
+  const pd=e.target.closest('[data-ppdel]'); if(pd){e.stopPropagation();delPerson(pd.dataset.ppdel);return}
   if(e.target.closest('#pp-hid')){ppHidOpen=!ppHidOpen;renderPeople();return}
   const mg=e.target.closest('[data-ppmerge]'); if(mg){mergePeople(mg.dataset.ppmerge,mg.dataset.ppfrom.split(','));return}
 });
@@ -1479,7 +1480,7 @@ function openPForm(p,pre){
   $('pf-more').open=!!(p&&['manager','taxEmail','carNo','carType','bizNo'].some(k=>p.per[k]))||!!(p&&Acct.get(p.id).account);
   $('pf-h').textContent=p?`${p.client} 고치기`:'거래처 등록'; $('pf-save').textContent=p?'수정 저장':'저장';
   $('pf-hide').hidden=!p; $('pf-hide').textContent=p&&p.per.hidden?'다시 보이기':'목록에서 숨기기';
-  $('pf-del').hidden=!p; $('pf-del').textContent='거래처 삭제';
+  $('pf-del').hidden=!p;
   paintPfTags(); $('pfsheet').hidden=false; pushOverlay({pfsheet:true});
   if(!p&&!v.name)setTimeout(()=>$('pf-name').focus(),50);
 }
@@ -1523,14 +1524,15 @@ $('pf-hide').onclick=()=>{
   toast(`${p.client}을(를) 목록에서 숨겼어요 · 장부는 그대로예요`,()=>{p.per.hidden='';saveTrip(p);refreshPeopleViews()});
 };
 
-// 거래처 삭제: 거래처 정보(전화 · 계좌 · 메모 등)만 지움 · 운행 기록 · 장부 · 남은 돈은 그대로(이름은 기록에 남음) · 한 번 더 눌러야 지움 · 되돌리기 가능
-$('pf-del').onclick=()=>{
-  const p=pfId&&store.get(pfId); if(!p)return;
-  if(pfConfirm!=='del'){const b=personBal(p.client), n=namedRecs(p.client).length; pfConfirm='del';
-    pfErr(`${p.client} 거래처 정보(전화 · 계좌 · 메모)를 지워요. 운행 기록 ${n}건과 장부${b?` (${b>0?'받을 돈':'줄 돈'} ${won(Math.abs(b))})`:''}는 그대로 남아요. 지우려면 한 번 더 눌러 주세요.`);$('pf-del').textContent='정말 삭제';return}
-  const acc=Acct.get(p.id); p.deleted=true; Acct.set(p.id,null); saveTrip(p); closePForm(); refreshPeopleViews();
-  toast(`${p.client} 거래처를 삭제했어요 · 운행 기록은 그대로예요`,()=>{p.deleted=false;Acct.set(p.id,acc);saveTrip(p);refreshPeopleViews()});
-};
+// 거래처 삭제: 한 번 누르면 바로 지움 · 실수면 알림의 [되돌리기] · 거래처 정보(전화 · 계좌 · 메모)만 지우고 운행 기록 · 장부 · 남은 돈은 그대로
+function delPerson(id){
+  const p=store.get(id); if(!p)return;
+  const acc=Acct.get(p.id); p.deleted=true; Acct.set(p.id,null); saveTrip(p);
+  if(!$('pfsheet').hidden&&pfId===p.id)closePForm();
+  refreshPeopleViews();
+  toast(`${p.client} 삭제 · 운행 기록은 그대로예요`,()=>{p.deleted=false;Acct.set(p.id,acc);saveTrip(p);refreshPeopleViews()});
+}
+$('pf-del').onclick=()=>{if(pfId)delPerson(pfId)};
 
 // 새 이름으로 운행을 저장하면 한 번 물어봄: [등록] → 이름 · 전화 · 담당자로 바로 등록 · [괜찮아요] → 그냥 운행만
 let pqPre=null;

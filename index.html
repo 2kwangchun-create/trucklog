@@ -158,6 +158,11 @@ html[data-text="l"] .titlebtn.long{font-size:17px}.todaybtn{padding:0 10px}
 .drvrow{display:grid;grid-template-columns:1fr auto;gap:3px 10px;align-items:center;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:12px 14px;margin-top:8px;font:inherit;color:var(--fg);cursor:pointer}
 .drvrow b{font-size:17px}
 .btn.linkish.pfdel{color:var(--late)}
+/* 거래처 목록: 줄마다 휴지통 (한 번 누르면 삭제 · 되돌리기) */
+.drvrow>.ppsm{grid-column:1}
+.drvrow .ppdel{grid-column:2;grid-row:2;justify-self:end;width:40px;height:36px;border:0;border-radius:10px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.drvrow .ppdel:active{background:var(--late-soft);color:var(--late)}
+.drvrow .ppdel .ic{width:20px;height:20px}
 /* 최근 작업 확인 */
 .actlist{display:flex;flex-direction:column;margin-top:6px}
 .act{padding:10px 0;border-top:1px solid var(--line)}
