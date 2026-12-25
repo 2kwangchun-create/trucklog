@@ -144,8 +144,8 @@ const DB={
 // 지출도 같은 저장소·클라우드(trips 컬렉션)에 함께 넣어 동기화·백업을 그대로 씀
 const store=new Map();
 let trips=[], costs=[], pays=[], people=[]; // pays: 기사에게 준 돈 (kind 'pay' · client=사람 · amount) · people: 거래처 (kind 'person' · client=이름 · per)
-function rebuild(){const live=[...store.values()].filter(t=>!t.deleted);trips=live.filter(t=>!t.kind||t.kind==='trip');costs=live.filter(t=>t.kind==='cost');pays=live.filter(t=>t.kind==='pay');people=live.filter(t=>t.kind==='person');buildPeople();buildOffsets();if(!migBusy&&typeof needMig==='function'&&needMig())setTimeout(migrateSubs,300);schedPeopleMig()}
-const STR=['date','client','clientName','clientPhone','from','fromAddr','fromName','fromPhone','to','toAddr','toName','toPhone','payType','memo','kind','cat','src','smsAt','tax','toDate','loadedAt','unloadedAt','gotLog','stops','sub','subPhone','subPaid','subTax','link','stopAt','settled','extra'];
+function rebuild(){const live=[...store.values()].filter(t=>!t.deleted);trips=live.filter(t=>!t.kind||t.kind==='trip');buildGroups();costs=live.filter(t=>t.kind==='cost');pays=live.filter(t=>t.kind==='pay');people=live.filter(t=>t.kind==='person');buildPeople();buildOffsets();if(!migBusy&&typeof needMig==='function'&&needMig())setTimeout(migrateSubs,300);schedPeopleMig()}
+const STR=['date','client','clientName','clientPhone','from','fromAddr','fromName','fromPhone','to','toAddr','toName','toPhone','payType','memo','kind','cat','src','smsAt','tax','toDate','loadedAt','unloadedAt','gotLog','stops','sub','subPhone','subPaid','subTax','link','stopAt','settled','extra','grp','grpNo'];
 function normalize(r){
   const t={id:String(r.id),createdAt:Number(r.createdAt)||Number(r.updatedAt)||Date.now(),updatedAt:Number(r.updatedAt)||0,deleted:!!r.deleted,
     amount:Math.max(0,Math.round(Number(r.amount)||0)),fee:Math.max(0,Math.round(Number(r.fee)||0)),got:Math.max(0,Math.round(Number(r.got)||0)),cut:Math.max(0,Math.round(Number(r.cut)||0)),subPay:Math.max(0,Math.round(Number(r.subPay)||0)),subCash:Math.max(0,Math.round(Number(r.subCash)||0)),paid:r.paid?String(r.paid):null};
@@ -231,6 +231,21 @@ let calLU=ls.get('calLU')||'all'; // 달력: all(전체) · load(상차) · unlo
 let ledFilter='all', calFilter='all', ledKind='trip'; // ledKind: 장부에서 운행/지출 중 무엇을 볼지
 let editingId=null, backView='ledger';
 let ledRange=null; // 장부: 하루·기간을 고르면 {start,end}, 아니면 ledY/ledM 한 달
+// 묶음: 한 번 실어서 여러 곳에 내리고 곳마다 돈 받기 · 내리는 곳 하나 = 운행 기록 하나, 같은 grp로 이음 (순서 grpNo)
+// 합계 · 입금완료는 저장하지 않고 그릴 때 계산 · 운행 건수는 묶음을 1건으로 셈 (계산서 미발행만 곳 수)
+var GRP=new Map();
+function buildGroups(){GRP=new Map();trips.forEach(t=>{if(!t.grp)return;if(!GRP.has(t.grp))GRP.set(t.grp,[]);GRP.get(t.grp).push(t)});
+  GRP.forEach(m=>m.sort((a,b)=>(Number(a.grpNo)||0)-(Number(b.grpNo)||0)||(a.createdAt||0)-(b.createdAt||0)))}
+const mates=t=>(t.grp&&GRP.get(t.grp))||[t];
+const isGrp=t=>mates(t).length>1;
+const jobKey=t=>isGrp(t)?'g:'+t.grp:t.id;
+const nJobs=l=>new Set(l.map(jobKey)).size;
+const oneEach=l=>{const seen=new Set();return l.filter(t=>{const k=jobKey(t);if(seen.has(k))return false;seen.add(k);return true})};
+const sumBy=(l,f)=>l.reduce((a,t)=>a+f(t),0);
+const grpTo=t=>`${mates(t)[0].to} 외 ${mates(t).length-1}곳`;
+// 고소장에는 묶음 전체를 한 건으로
+function grpAsOne(t){const m=mates(t);if(m.length<2)return t;const sum=sumBy(m,x=>x.amount);
+  return {...m[0],id:'grp:'+t.grp,grp:'',amount:sum,got:sum-sumBy(m,left),paid:null,to:m.map(x=>x.to).join('·')}}
 // 일부만 받기: got=지금까지 받은 금액 합, gotLog='2026-10-12:200000,2026-10-15:100000' (받은 날:금액)
 // 맡긴 일: 기사(sub)에게 넘긴 운행 · subPay 기사 운임 · subTax 계산서 받은 날 · client/amount는 원래 화주 · 운임(없어도 됨)
 // 사람별 남은 돈: 그 사람이 기사인 맡긴 일의 기사 운임을, 그 사람이 화주인 못 받은 운행에 오래된 것부터 입금된 것처럼 나눠 침(상계)
@@ -328,10 +343,11 @@ function migratePeople(){
 }
 // 예정: 아직 운행 전(상차일이 오늘 뒤이고 상차 완료도 안 누름) → 미수와 따로, 회색으로
 const isPlan=t=>t.amount>0&&!done(t)&&t.date>todayIso&&!t.loadedAt;
-const pass=(t,f)=>f==='paid'?done(t):f==='due'?owes(t):f==='notax'?!t.tax:true;
+// 묶음은 다 받아야 '받은 돈' · 하나라도 남으면 '못 받은 돈'
+const pass=(t,f)=>f==='paid'?mates(t).every(done):f==='due'?mates(t).some(owes):f==='notax'?mates(t).some(x=>!x.tax):true;
 const EMPTY={all:'기록이 없어요.',paid:'받은 돈 기록이 없어요.',due:'못 받은 돈이 없어요.',notax:'계산서 안 낸 건이 없어요.'};
 function segHtml(which,list,cur){
-  const n={all:list.length,paid:list.filter(done).length,due:list.filter(owes).length,notax:list.filter(t=>!t.tax).length};
+  const n={all:nJobs(list),paid:nJobs(list.filter(t=>pass(t,'paid'))),due:nJobs(list.filter(owes)),notax:list.filter(t=>!t.tax).length};
   // 장부에는 '계산서 미발행'도 (세금 정리할 때 안 낸 건만 모아 보기)
   return [['all','전체'],['paid','받은 돈'],['due','못 받은 돈'],...(which==='led'?[['notax','미발행']]:[])].map(([k,l])=>
     `<button type="button" data-do="filter" data-which="${which}" data-f="${k}" aria-pressed="${cur===k}">${l} <span class="num">${n[k]}건</span></button>`).join('');
@@ -407,7 +423,68 @@ const stampTxt=s=>`${md(s)} ${s.slice(11,16)}`;
 const smsChip=s=>{const d=daysSince(s),c=d<=0?'s0':d<=3?'s1':d<=7?'s2':'s3';return `<span class="chip sms ${c}">문자 ${d<=0?'오늘':d+'일 전'}</span>`};
 const docChips=(t,prog=true)=>(prog?progChip(t):'')+(!t.paid&&t.got>0?`<span class="chip part">${short(t.got)}원 받음</span>`:'')+(!t.paid&&OFF.get(t.id)?`<span class="chip offc">맡긴 일로 ${short(OFF.get(t.id))}원 깎음</span>`:'')+(t.tax?'<span class="chip tax">계산서</span>':'')+(t.smsAt&&owes(t)?smsChip(t.smsAt):'')+(t.sub&&t.amount?`<span class="chip sub2">기사 운임 ${short(t.subPay)}</span>`:'');
 // mode: unpaid(받을 돈) · ledger(달력의 하루 목록) · month(장부: 날짜를 왼쪽에 둔 한 줄)
+// 돈 받기 창 (운행 한 건 · 묶음의 한 곳에서 같이 씀)
+function payBox(t){
+  const B=(cls,act,label,icon)=>`<button type="button" class="btn ${cls}" data-do="${act}" data-id="${t.id}">${icon?ic(icon):''}${label}</button>`;
+  return `<div class="paybox"><label for="pd-${t.id}">언제 받으셨어요?</label><input type="date" id="pd-${t.id}" value="${todayIso}">`
+    +`<label for="pa-${t.id}">얼마 받으셨어요?<small> 남은 돈 ${won(left(t))}</small></label><div class="amtbox"><input type="text" id="pa-${t.id}" class="num payamt" inputmode="numeric" value="${comma(left(t))}"><span>원</span></div>`
+    +`<p class="hint small">덜 받았으면 받은 만큼만 적으세요. 남은 돈은 계속 받을 돈으로 남아요.</p>`
+    +`<div class="r1">${B('','paycfm','입금 확인',P.check)}<button type="button" class="btn ghost" data-do="paycancel">취소</button></div></div>`;
+}
+// 묶음: 한 줄로 접혀 있고, 누르면 곳마다 (받았어요 · 문자 · 하차 완료는 곳마다)
+const NOS='①②③④⑤⑥⑦⑧⑨⑩⑪⑫';
+const noOf=i=>NOS[i]||(i+1)+'.';
+function grpRowHtml(t,mode,role){
+  const m=mates(t), f=m[0], n=m.length, open=m.some(x=>x.id===openId);
+  const total=sumBy(m,x=>x.amount), rest=sumBy(m,left), nPaid=m.filter(done).length, all=nPaid===n;
+  const nUnl=m.filter(x=>x.unloadedAt).length, owing=m.filter(owes), lastSms=owing.map(x=>x.smsAt).filter(Boolean).sort().pop(), nTax=m.filter(x=>x.tax).length;
+  const client=f.client?`<span class="client tap" data-do="client" data-c="${esc(f.client)}" role="button" title="${esc(f.client)} 한눈에 보기">${esc(f.client)}</span>`:'<span class="client none">화주 미입력</span>';
+  const amt=all?`<b class="amt num c-paid">${comma(total)}</b>`:rest<total?`<b class="amt num c-due">${comma(rest)}<small class="of">남은 돈 · 전체 ${short(total)}원</small></b>`:`<b class="amt num c-due">${comma(total)}</b>`;
+  const state=all?'<span class="chip paid gdone">입금완료</span>':`<span class="gcnt num">${nPaid}/${n}곳 입금 · 남은 돈 ${won(rest)}</span>`;
+  const chips=(nUnl===n?'<span class="chip done">하차 완료</span>':f.loadedAt?`<span class="chip go">하차 ${nUnl}/${n}</span>`:'')
+    +(nTax===n?'<span class="chip tax">계산서</span>':nTax?`<span class="chip tax">계산서 ${nTax}/${n}</span>`:'')+(lastSms?smsChip(lastSms):'');
+  const route=`${placeHtml(f,'from')}${ic(P.arrow)}${esc(f.to)} <i class="xs">외 ${n-1}곳</i>`;
+  const attrs=`data-do="open" data-id="${t.id}" role="button" tabindex="0" aria-expanded="${open}"`;
+  const head=mode==='month'
+    ?`<div class="head mini" ${attrs}><span class="dt">${ledMulti()?`<small class="mon num">${Number(f.date.slice(5,7))}월</small>`:''}<b class="num">${Number(f.date.slice(8,10))}</b><small>${wdOf(f.date)}</small></span><span class="cwrap">${srcBadge(f)}${client}</span>${amt}${cInfo(f)}
+      <span class="rt2">${route}${f.memo?` · <span class="memo">${esc(f.memo)}</span>`:''}</span><span class="st ${all?'c-paid':'c-due'}">${all?'입금완료':`${nPaid}/${n}곳`}</span></div>`
+    :`<div class="head" ${attrs}><span class="cwrap">${srcBadge(f)}${client}</span>${amt}${cInfo(f)}
+      <div class="route"><span class="rt">${route}</span>${f.memo&&!open?`<span class="memo">${esc(f.memo)}</span>`:''}</div>
+      <div class="gstate">${state}</div>
+      <div class="meta"><span class="num">${md(f.date)}${f.toDate&&f.toDate!==f.date?'→'+md(f.toDate):''}</span><span class="ptx">${esc(f.payType||'인수증')}</span>${all?'':ageChip(owing[0]||f)}<span class="end"><span class="more">${open?'접기':'펼치기'}${ic(P.chev)}</span></span>${chips?`<span class="docs">${chips}</span>`:''}</div></div>`;
+  const B=(x,cls,act,label,icon,extra='')=>`<button type="button" class="btn ${cls}" data-do="${act}" data-id="${x.id}"${extra}>${icon?ic(icon):''}${label}</button>`;
+  let detail='', act='';
+  if(open){
+    detail=`<div class="detail"><div class="blk"><span class="bl">화주</span><div class="addr">${f.client?`<b>${esc(f.client)}</b>`:'<span class="na">화주 미입력</span>'}</div>${ctHtml(f.clientPhone,f.clientName)}${xpHtml(f,'client')}</div>`
+      +addrBlk('상차 · '+dayK(f.date),'from',f.from,f.fromAddr,f.fromPhone,f.fromName,xpHtml(f,'from'))
+      +xStops(f,'from').map((x,i)=>addrBlk(`상차 ${i+2}`,'from',x.c,x.a,x.p,x.n)).join('')
+      +`<div class="gdrops">`+m.map((d,i)=>{
+        const dn=done(d), part=!d.paid&&d.got>0&&left(d)>0, off=OFF.get(d.id)||0, q=[d.to,d.toAddr].filter(Boolean).join(' ');
+        const st=d.paid?`<span class="chip paid">✓ ${md(d.paid)} 받음</span>`:dn?'<span class="chip paid">✓ 맡긴 일로 정리</span>':part?`<span class="chip part">${short(d.got)}원 받음 · 남은 돈 ${won(left(d))}</span>`:'';
+        const chips=(d.unloadedAt?`<span class="chip done">하차 ${stampTxt(d.unloadedAt)}</span>`:'')+st+(off&&!d.paid?`<span class="chip offc">맡긴 일로 ${short(off)}원 깎음</span>`:'')+(d.tax?`<span class="chip tax">계산서 ${md(d.tax)}</span>`:'')+(d.smsAt&&!dn?smsChip(d.smsAt):'');
+        const unl=`<button type="button" class="btn ghost gunl${d.unloadedAt?' done':''}" data-do="gul" data-id="${d.id}" aria-label="${esc(d.to)} 하차 완료${d.unloadedAt?' 취소':''}">${d.unloadedAt?`${ic(P.check)}하차함`:'하차 완료'}</button>`;
+        const btns=payingId===d.id?payBox(d)
+          :`<div class="gbtns">${unl}${dn?'':B(d,d.unloadedAt?'':'ghost','pay','받았어요',P.check)}${B(d,'ghost','sms','문자')}</div>`
+            +(d.paid&&d.got||part?`<div class="undo1">${B(d,'linkish','unpay','↺ 마지막에 받은 돈 취소')}</div>`:d.paid?`<div class="undo1">${B(d,'linkish','unpay','↺ 미수로 되돌리기')}</div>`:'');
+        return `<div class="gdrop${dn?' paid':''}"><div class="ghd"><span class="gno">${noOf(i)}</span><b>${esc(d.to)}</b><span class="num gamt">${comma(d.amount)}</span></div>`
+          +(d.toAddr?`<a class="addr maplink" href="${mapHref(q)}">${esc(d.toAddr)}</a>`:'')
+          +`<div class="ct"><a class="callbtn navbtn" href="${mapHref(q)}">${ic(P.nav)}길 안내</a></div>`
+          +(d.toPhone||d.toName?ctHtml(d.toPhone,d.toName):'')+(i===0?xpHtml(d,'to'):'')
+          +(chips?`<div class="gchips">${chips}</div>`:'')+btns+'</div>'}).join('')+'</div>'
+      +`<div class="blk money"><span class="bl">합계 · ${n}곳</span><span class="bl">수수료</span><b class="num">${won(total)}</b><span class="num">${sumBy(m,x=>x.fee||0)?won(sumBy(m,x=>x.fee||0)):'없음'}</span></div>`
+      +(f.memo?`<div class="blk"><span class="bl">메모</span><div>${esc(f.memo)}</div></div>`:'')+'</div>';
+    const sub=m.some(x=>x.id===deletingId)
+      ?`<div class="gdel"><b>무엇을 지울까요?</b>`+m.map((d,i)=>B(d,'ghost warn','delone',`${noOf(i)} ${esc(d.to)}만 삭제`)).join('')+B(t,'danger','delall',`묶음 전체 삭제 (${n}곳)`)+'<button type="button" class="btn ghost" data-do="delcancel">취소</button></div>'
+      :`<div class="r2 three">${B(t,'ghost','goso','고소장',P.doc)}${B(t,'ghost','edit','수정',P.edit)}${B(t,'ghost warn','del','삭제',P.trash)}</div>`;
+    act=`<div class="act">${sub}</div>`;
+  }
+  // 상차 완료는 한 번만 (한 번에 싣는 일) · 하차는 곳마다 (누르면 펼쳐짐)
+  const prog=role||open?`<div class="prog"><button type="button" class="pbtn${f.loadedAt?' done':''}" data-do="glu" data-id="${t.id}"><span class="no">${f.loadedAt?ic(P.check):1}</span><b>${esc(cities(f,'from'))} 상차</b>${f.loadedAt?`<small class="num">${stampTxt(f.loadedAt)}</small>`:'<small>눌러서 완료</small>'}</button><i class="pline${f.loadedAt?' on':''}"></i>`
+    +`<button type="button" class="pbtn${nUnl===n?' done':''}${f.loadedAt?'':' wait'}" data-do="${open?'gnone':'open'}" data-id="${t.id}"><span class="no">${nUnl===n?ic(P.check):2}</span><b>하차 ${nUnl}/${n}곳</b><small>${open?'곳마다 눌러요':'눌러서 펼치기'}</small></button></div>`:'';
+  return `<div class="row grp${isPlan(f)?' plan':''}${open?' open':''}${m.some(x=>sel.has(x.id))?' checked':''}" data-id="${t.id}"><span class="ck" aria-hidden="true"></span>${head}${detail}${prog}${act}</div>`;
+}
 function rowHtml(t,mode,role){ // role: 달력에서 그날 상차(load) · 하차(unload) · 같은 날 둘 다(both)
+  if(isGrp(t))return grpRowHtml(t,mode,role);
   const open=openId===t.id;
   const client=t.client?`<span class="client tap" data-do="client" data-c="${esc(t.client)}" role="button" title="${esc(t.client)} 한눈에 보기">${esc(t.client)}</span>`:t.sub?'':'<span class="client none">화주 미입력</span>';
   const subB=t.sub?`<span class="subb tapname" data-do="client" data-c="${esc(t.sub)}" role="button" title="${esc(t.sub)} 장부 보기">${ic(P.user)}${esc(t.sub)}</span>`:'';
@@ -440,10 +517,7 @@ function rowHtml(t,mode,role){ // role: 달력에서 그날 상차(load) · 하�
   const B=(cls,act,label,icon)=>`<button type="button" class="btn ${cls}" data-do="${act}" data-id="${t.id}">${icon?ic(icon):''}${label}</button>`;
   let act='';
   if(payingId===t.id){
-    act=`<div class="act"><div class="paybox"><label for="pd-${t.id}">언제 받으셨어요?</label><input type="date" id="pd-${t.id}" value="${todayIso}">`
-      +`<label for="pa-${t.id}">얼마 받으셨어요?<small> 남은 돈 ${won(left(t))}</small></label><div class="amtbox"><input type="text" id="pa-${t.id}" class="num payamt" inputmode="numeric" value="${comma(left(t))}"><span>원</span></div>`
-      +`<p class="hint small">덜 받았으면 받은 만큼만 적으세요. 남은 돈은 계속 받을 돈으로 남아요.</p>`
-      +`<div class="r1">${B('','paycfm','입금 확인',P.check)}<button type="button" class="btn ghost" data-do="paycancel">취소</button></div></div></div>`;
+    act=`<div class="act">${payBox(t)}</div>`;
   } else {
     const main=!t.amount?'':t.paid?`<div class="r1 one">${B('ghost','unpay','미수로 되돌리기')}</div>`:dn?(t.got>0?`<div class="undo1">${B('linkish','unpay','↺ 마지막에 받은 돈 취소')}</div>`:''):t.got>0?`<div class="r1">${B('','pay','남은 돈 받기',P.check)}${B('ghost','sms','정산 문자')}</div><div class="undo1">${B('linkish','unpay','↺ 마지막에 받은 돈 취소')}</div>`
       :`<div class="r1">${B('','pay',off?'남은 돈 받기':'입금 완료',P.check)}${B('ghost','sms','정산 문자')}</div>`;
@@ -523,7 +597,7 @@ const rangeTxt=r=>r.start===r.end?md(r.start):`${md(r.start)} ~ ${md(r.end)}`;
 let uMode=ls.get('uMode')==='drv'?'drv':'recv';
 function drvPeople(){const m=new Map();
   trips.forEach(t=>{if(!t.sub)return;const k=pkey(t.sub);const o=m.get(k)||{name:k,subs:0,own:0,last:''};o.subs++;if(t.date>o.last)o.last=t.date;m.set(k,o)});
-  m.forEach(o=>{trips.forEach(t=>{if(pkey(t.client)===o.name&&t.amount>0){o.own++;if(t.date>o.last)o.last=t.date}});o.bal=personBal(o.name)});
+  m.forEach(o=>{const own=trips.filter(t=>pkey(t.client)===o.name&&t.amount>0);o.own=nJobs(own);own.forEach(t=>{if(t.date>o.last)o.last=t.date});o.bal=personBal(o.name)});
   return [...m.values()]}
 function renderDrivers(){
   const q=sNorm($('u-search').value), all=drvPeople(), L=all.filter(o=>!q||sNorm(o.name).includes(q))
@@ -556,13 +630,13 @@ function renderUnpaid(){
   const allDue=trips.filter(t=>owes(t)&&!isPlan(t));
   const found=runSearch(trips.filter(owes).filter(t=>!uRange||(t.date>=uRange.start&&t.date<=uRange.end)),q,scopeOf('u-scope'),$('u-shint'));
   const base=found.filter(t=>!isPlan(t)), plans=found.filter(isPlan).sort(byOld); // 예정은 아래에 따로
-  const cnt={};base.forEach(t=>{const a=ageLevel(t);cnt[a]=(cnt[a]||0)+1});
+  const cnt={};AGES.forEach(([k])=>{const c=nJobs(base.filter(t=>ageLevel(t)===k));if(c)cnt[k]=c});
   if(uAge&&!cnt[uAge])uAge=null;
   if(uLate)uAge=null;
-  const nLate=uLate?base.filter(t=>daysSince(t.date)>=uLate).length:0;
+  const nLate=uLate?nJobs(base.filter(t=>daysSince(t.date)>=uLate)):0;
   $('u-age').classList.toggle('picking',!!(uAge||uLate));
   $('u-age').innerHTML=(uLate?`<button type="button" class="chip a4" data-ulate aria-pressed="true">${uLate}일 넘음 ${nLate} ✕</button>`:'')
-    +`<button type="button" class="chip all" data-age="" aria-pressed="${!uAge&&!uLate}">전체 ${base.length}</button>`+
+    +`<button type="button" class="chip all" data-age="" aria-pressed="${!uAge&&!uLate}">전체 ${nJobs(base)}</button>`+
     AGES.map(([k,l])=>`<button type="button" class="chip ${k}" data-age="${k}" aria-pressed="${uAge===k}" ${cnt[k]?'':'disabled'}>${l} ${cnt[k]||0}</button>`).join('');
   const list=base.filter(t=>(!uAge||ageLevel(t)===uAge)&&(!uLate||daysSince(t.date)>=uLate)).sort(uSort==='new'?byNew:byOld);
   document.querySelectorAll('#u-sort [data-usort]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.usort===uSort));
@@ -570,17 +644,17 @@ function renderUnpaid(){
   $('u-total').textContent=won(total);
   const ageTxt=uLate?` · ${uLate}일 넘은 것`:uAge?` · ${AGES.find(a=>a[0]===uAge)[1]}`:'';
   $('u-label').textContent=`아직 못 받은 돈 (${uRange?rLabel(uRange):'전체 기간'}${ageTxt}${q?` · "${$('u-search').value.trim()}"`:''})`;
-  const late=list.filter(t=>daysSince(t.date)>=30).length;
+  const late=nJobs(list.filter(t=>daysSince(t.date)>=30));
   const planSum=plans.reduce((s,t)=>s+left(t),0);
-  $('u-sub').textContent=`${list.length}건`+(late?` · 30일 넘은 건 ${late}건`:'')+(filtered?` · 전체 미수 ${won(allDue.reduce((s,t)=>s+left(t),0))}`:'')+(plans.length&&!uAge&&!uLate?` · 예정 ${plans.length}건 ${short(planSum)}원`:'');
+  $('u-sub').textContent=`${nJobs(list)}건`+(late?` · 30일 넘은 건 ${late}건`:'')+(filtered?` · 전체 미수 ${won(allDue.reduce((s,t)=>s+left(t),0))}`:'')+(plans.length&&!uAge&&!uLate?` · 예정 ${nJobs(plans)}건 ${short(planSum)}원`:'');
   $('u-rangetxt').textContent=uRange?rLabel(uRange):'전체 기간';
   $('u-rangebtn').classList.toggle('on',!!uRange);
-  const planHtml=plans.length&&!uAge&&!uLate?`<div class="lsec plan"><i class="mk from"></i><b>예정</b><span class="num">${plans.length}건 · ${short(planSum)}원</span><small>아직 운행 전</small></div>`+plans.map(t=>rowHtml(t,'unpaid')).join(''):'';
+  const planHtml=plans.length&&!uAge&&!uLate?`<div class="lsec plan"><i class="mk from"></i><b>예정</b><span class="num">${nJobs(plans)}건 · ${short(planSum)}원</span><small>아직 운행 전</small></div>`+oneEach(plans).map(t=>rowHtml(t,'unpaid')).join(''):'';
   // 줄 돈: 맡긴 일이 받을 돈보다 많은 사람 (남은 돈이 마이너스)
   const owe=[...PLEFT.keys()].map(k=>[k,-personBal(k)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
   const oweHtml=owe.length&&!filtered?`<div class="lsec owe"><b>줄 돈</b><span class="num">${owe.length}명 · ${short(owe.reduce((a,x)=>a+x[1],0))}원</span><small>맡긴 일이 받을 돈보다 많은 사람</small></div>`
     +owe.map(([k,v])=>`<div class="owei" data-do="client" data-c="${esc(k)}" role="button" tabindex="0"><b>${ic(P.user)}${esc(k)}</b><span class="num">${won(v)}</span><small>이 사람에게 줄 돈 · 눌러서 장부 보기</small><button type="button" class="btn gvbtn" data-gv="${esc(k)}">돈 줌</button></div>`).join(''):'';
-  $('u-list').innerHTML=(list.length?list.map(t=>rowHtml(t,'unpaid')).join(''):`<div class="empty">${filtered?'조건에 맞는 못 받은 돈이 없어요.':'못 받은 돈이 없어요.'}</div>`)+planHtml+oweHtml;
+  $('u-list').innerHTML=(list.length?oneEach(list).map(t=>rowHtml(t,'unpaid')).join(''):`<div class="empty">${filtered?'조건에 맞는 못 받은 돈이 없어요.':'못 받은 돈이 없어요.'}</div>`)+planHtml+oweHtml;
 }
 // 받을 돈: 순서(오래된 것 위로 · 최근 것 위로)
 let uSort=ls.get('uSort')==='new'?'new':'old';
@@ -603,17 +677,17 @@ function renderUnpaidCal(){
     const ds=`${pfx}-${pad(d)}`, ts=mine.filter(t=>t.date===ds), wd=(first+d-1)%7, dc=`d num${wd===0?' sun':wd===6?' sat':''}`;
     if(!ts.length){h+=`<div class="day uoff${ds===todayIso?' today':''}"><span class="${dc}">${d}</span></div>`;continue}
     const s=ts.reduce((a,t)=>a+left(t),0), plan=ts.every(isPlan);
-    h+=`<button type="button" class="day ${plan?'uplan':'uhas '+ageLevel(ts[0])}${ds===uDay?' upick':''}" data-ucd="${ds}" aria-label="${ucM+1}월 ${d}일 ${ts.length}건 받을 돈 ${comma(s)}원"><span class="${dc}">${d}</span><span class="s num">${short(s)}</span></button>`;
+    h+=`<button type="button" class="day ${plan?'uplan':'uhas '+ageLevel(ts[0])}${ds===uDay?' upick':''}" data-ucd="${ds}" aria-label="${ucM+1}월 ${d}일 ${nJobs(ts)}건 받을 돈 ${comma(s)}원"><span class="${dc}">${d}</span><span class="s num">${short(s)}</span></button>`;
   }
   $('uc-grid').innerHTML=h;
   // 아래 목록: 고른 날이 있으면 그날, 없으면 이 달 전체
   const list=(uDay?mine.filter(t=>t.date===uDay):mine).sort(byOld), total=list.filter(t=>!isPlan(t)).reduce((s,t)=>s+left(t),0);
-  $('uc-hint').textContent=uDay?`${dayK(uDay)} · ${list.length}건 · 다시 누르면 이 달 전체`:mine.length?'빨간 날을 누르면 그날 받을 돈만 보여요':'이 달은 받을 돈이 없어요';
+  $('uc-hint').textContent=uDay?`${dayK(uDay)} · ${nJobs(list)}건 · 다시 누르면 이 달 전체`:mine.length?'빨간 날을 누르면 그날 받을 돈만 보여요':'이 달은 받을 돈이 없어요';
   $('u-label').textContent=`아직 못 받은 돈 (${uDay?dayK(uDay):`${ucY}년 ${ucM+1}월`})`;
   $('u-total').textContent=won(total);
   const pl=list.filter(isPlan);
-  $('u-sub').textContent=`${list.length-pl.length}건 · 전체 미수 ${won(real.reduce((s,t)=>s+left(t),0))}`+(pl.length?` · 예정 ${pl.length}건 ${short(pl.reduce((s,t)=>s+left(t),0))}원`:'');
-  $('u-list').innerHTML=list.length?list.map(t=>rowHtml(t,'unpaid')).join(''):'<div class="empty">받을 돈이 없어요.</div>';
+  $('u-sub').textContent=`${nJobs(list)-nJobs(pl)}건 · 전체 미수 ${won(real.reduce((s,t)=>s+left(t),0))}`+(pl.length?` · 예정 ${nJobs(pl)}건 ${short(pl.reduce((s,t)=>s+left(t),0))}원`:'');
+  $('u-list').innerHTML=list.length?oneEach(list).map(t=>rowHtml(t,'unpaid')).join(''):'<div class="empty">받을 돈이 없어요.</div>';
 }
 $('uc-prev').onclick=()=>ucJump(-1);
 $('uc-next').onclick=()=>ucJump(1);
@@ -635,7 +709,7 @@ function renderLateBanner(){
   const L=lateList(), show=L.length>0&&ls.get('lateHide')!==todayIso;
   $('c-late').hidden=!show; if(!show)return;
   const sum=L.reduce((s,t)=>s+left(t),0), old=Math.max(...L.map(t=>daysSince(t.date)));
-  $('c-late-txt').innerHTML=`<span><b>${lateDays}일 넘게 못 받은 돈</b></span><b class="num">${L.length}건 · ${won(sum)}</b><small>가장 오래된 것 ${old}일째</small>`;
+  $('c-late-txt').innerHTML=`<span><b>${lateDays}일 넘게 못 받은 돈</b></span><b class="num">${nJobs(L)}건 · ${won(sum)}</b><small>가장 오래된 것 ${old}일째</small>`;
 }
 function setLate(v){lateDays=v;ls.set('lateAlert',v?String(v):'off');document.querySelectorAll('#s-late [data-late-set]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.lateSet===v)))}
 $('c-late-go').onclick=()=>{uView='list';uRange=null;uAge=null;$('u-search').value='';navTab('unpaid');uLate=lateDays;renderUnpaid();window.scrollTo(0,0)};
@@ -654,9 +728,9 @@ function renderCal(){
   for(let d=1;d<=days;d++){
     const ds=`${calY}-${pad(calM+1)}-${pad(d)}`;
     const ts=trips.filter(t=>t.date===ds);
-    const nLoad=ts.length, nDrop=trips.filter(t=>unl(t)===ds).length;
+    const nLoad=nJobs(ts), nDrop=nJobs(trips.filter(t=>unl(t)===ds));
     // 다른 날 상차해서 이 날 하차하는 건 (전체 보기에서 작게)
-    const later=trips.filter(t=>t.toDate&&t.toDate!==t.date&&t.toDate===ds).length;
+    const later=nJobs(trips.filter(t=>t.toDate&&t.toDate!==t.date&&t.toDate===ds));
     const paidSum=ts.reduce((s,t)=>s+recv(t),0), nSub=ts.filter(t=>t.sub).length;
     const dueSum=ts.filter(t=>!isPlan(t)).reduce((s,t)=>s+left(t),0), planSum=ts.filter(isPlan).reduce((s,t)=>s+left(t),0);
     const cls=['day',ds===todayIso?'today':'',ds===calSel?'sel':''].join(' ');
@@ -675,15 +749,15 @@ function renderCal(){
   const dcost=costs.filter(c=>c.date===calSel).reduce((s,c)=>s+c.amount,0);
   $('c-daytitle').textContent=dayK(calSel);
   $('c-daysum').textContent=calLU==='all'?([loads.length&&`이 날 상차분 운임 ${short(sum)}원`,dcost&&`지출 ${short(dcost)}원`].filter(Boolean).join(' · ')||'')
-    :calLU==='load'?`상차 ${loads.length}건`:`하차 ${drops.length}건`;
+    :calLU==='load'?`상차 ${nJobs(loads)}건`:`하차 ${nJobs(drops)}건`;
   // 받은 돈·못 받은 돈 고르기는 '전체' 보기에서만 (일정 보기에선 헷갈려서 숨김)
   const ts=[...loads,...drops], money=calLU==='all';
   if(!money)calFilter='all';
   $('c-seg').hidden=!money||!ts.length;
   $('c-seg').innerHTML=segHtml('cal',ts,calFilter);
   const sec=(mk,l,list,note)=>{const sh=list.filter(t=>pass(t,calFilter));if(!list.length)return '';
-    return `<div class="lsec"><i class="mk ${mk}"></i><b>${l}</b><span class="num">${sh.length}건</span>${note?`<small>${note}</small>`:''}</div>`
-      +(sh.length?sh.map(t=>rowHtml(t,'ledger',mk==='from'?'load':'unload')).join(''):`<div class="empty">${EMPTY[calFilter]}</div>`)};
+    return `<div class="lsec"><i class="mk ${mk}"></i><b>${l}</b><span class="num">${nJobs(sh)}건</span>${note?`<small>${note}</small>`:''}</div>`
+      +(sh.length?oneEach(sh).map(t=>rowHtml(t,'ledger',mk==='from'?'load':'unload')).join(''):`<div class="empty">${EMPTY[calFilter]}</div>`)};
   const none=calLU==='load'?'상차할':calLU==='unload'?'하차할':'상차·하차';
   $('c-list').innerHTML=!ts.length?`<div class="empty">이 날은 ${none} 기록이 없어요.</div>`
     :sec('from','상차',loads,calLU==='all'&&drops.length?'':'')+sec('to','하차',drops,calLU==='all'?'다른 날 상차한 건':'');
@@ -709,12 +783,12 @@ function renderLedger(){
   const found=runSearch(all,q,scopeOf('l-scope'),$('l-shint'));
   $('l-seg').innerHTML=segHtml('led',found,ledFilter);
   const list=found.filter(t=>pass(t,ledFilter)).sort(byNew);
-  $('l-list').innerHTML=list.length?list.map(t=>rowHtml(t,'month')).join(''):`<div class="empty">${q?'찾는 기록이 없어요.':span+'은 '+EMPTY[ledFilter]}</div>`;
+  $('l-list').innerHTML=list.length?oneEach(list).map(t=>rowHtml(t,'month')).join(''):`<div class="empty">${q?'찾는 기록이 없어요.':span+'은 '+EMPTY[ledFilter]}</div>`;
   // 지출 · 순수익 (순수익 = 총 운임 − 수수료 − 지출)
   // 맡긴 건: 기사에게 줄 돈은 내 돈이 아니라서 순수익에서 뺌
   const subL=all.filter(t=>t.sub), subOut=subL.reduce((s,t)=>s+t.subPay,0);
   const mc=ledCosts(), fees=all.reduce((s,t)=>s+(t.fee||0),0), csum=mc.reduce((s,c)=>s+c.amount,0), net=sum-fees-subOut-csum;
-  $('l-ntrip').textContent=all.length+'건'; $('l-ncost').textContent=(mc.length+subL.length)+'건';
+  $('l-ntrip').textContent=nJobs(all)+'건'; $('l-ncost').textContent=(mc.length+subL.length)+'건';
   $('l-netlabel').textContent=span+' 순수익';
   $('l-costlabel').textContent=fees?'수수료·지출':'지출';
   $('l-cost').textContent=short(fees+csum+subOut); // 지출에 기사 운임 포함
@@ -929,7 +1003,7 @@ function renderSettings(){
   const due=trips.filter(owes);
   const dates=trips.map(t=>t.date).sort();
   $('s-stats').innerHTML=trips.length
-    ?`운행 기록 <b class="num">${comma(trips.length)}건</b> (${((a,b)=>a.slice(0,4)===b.slice(0,4)?`${a.slice(0,4)}년 ${md(a)} ~ ${md(b)}`:`${a.slice(2,4)}년 ${md(a)} ~ ${b.slice(2,4)}년 ${md(b)}`)(dates[0],dates[dates.length-1])})<br>못 받은 돈 <b class="num c-due">${comma(due.length)}건 · ${won(due.reduce((s,t)=>s+left(t),0))}</b>`
+    ?`운행 기록 <b class="num">${comma(nJobs(trips))}건</b> (${((a,b)=>a.slice(0,4)===b.slice(0,4)?`${a.slice(0,4)}년 ${md(a)} ~ ${md(b)}`:`${a.slice(2,4)}년 ${md(a)} ~ ${b.slice(2,4)}년 ${md(b)}`)(dates[0],dates[dates.length-1])})<br>못 받은 돈 <b class="num c-due">${comma(nJobs(due))}건 · ${won(due.reduce((s,t)=>s+left(t),0))}</b>`
     :'아직 운행 기록이 없어요.';
   if(costs.length)$('s-stats').innerHTML+=`<br>지출 기록 <b class="num">${comma(costs.length)}건</b>`;
   // 자동 저장 현황: 기록을 저장·수정·삭제할 때마다 휴대폰과 클라우드에 바로 저장됨
@@ -1053,12 +1127,12 @@ function ledgerXlsx(list,costList,label){
   const S=(v,s)=>({v,s}), money=v=>S(v,2), day=v=>S(v||'',7);
   const st=t=>!t.amount&&t.sub?S('맡긴 일',7):t.paid?S('받음',4):done(t)?S('맡긴 일로 정리',4):(t.got||OFF.get(t.id))?S('일부 받음',9):isPlan(t)?S('예정',7):S('못 받음',3);
   // 운행: 자주 보는 칸을 앞에, 담당자·완료 시각 같은 건 뒤에
-  const tripHead=['상차일','하차일','콜','화주','화주 담당자','화주 연락처','상차지','상차 상세주소','하차지','하차 상세주소','운임','수수료','입금 상태','입금일','받은 금액','남은 금액','미수 일수','계산서 발행일','문자 보낸 날','메모','운임 방식','상차 담당자','상차 연락처','하차 담당자','하차 연락처','상차 완료','하차 완료','구분','기사','기사 연락처','기사 운임','계산서 받음'];
+  const tripHead=['상차일','하차일','콜','화주','화주 담당자','화주 연락처','상차지','상차 상세주소','하차지','하차 상세주소','운임','수수료','입금 상태','입금일','받은 금액','남은 금액','미수 일수','계산서 발행일','문자 보낸 날','메모','운임 방식','상차 담당자','상차 연락처','하차 담당자','하차 연락처','상차 완료','하차 완료','구분','기사','기사 연락처','기사 운임','계산서 받음','묶음'];
   const tripRows=L.map(t=>[day(t.date),day(t.toDate||t.date),t.src,t.client,t.clientName,t.clientPhone,cities(t,'from'),[t.fromAddr,...xStops(t,'from').map(x=>x.c+' '+(x.a||''))].filter(x=>x&&x.trim()).join(' / '),cities(t,'to'),[t.toAddr,...xStops(t,'to').map(x=>x.c+' '+(x.a||''))].filter(x=>x&&x.trim()).join(' / '),money(t.amount),money(t.fee||0),st(t),day(t.paid),money(recv(t)),money(left(t)),
-    !owes(t)||isPlan(t)?S('',7):S(Math.max(0,daysSince(t.date)),7),day(t.tax),day(t.smsAt),t.memo,t.payType,t.fromName,t.fromPhone,t.toName,t.toPhone,day(t.loadedAt),day(t.unloadedAt),t.sub?'맡긴 일':'내가 뛴 일',t.sub,t.subPhone,t.sub?money(t.subPay):'',day(t.subTax)]);
+    !owes(t)||isPlan(t)?S('',7):S(Math.max(0,daysSince(t.date)),7),day(t.tax),day(t.smsAt),t.memo,t.payType,t.fromName,t.fromPhone,t.toName,t.toPhone,day(t.loadedAt),day(t.unloadedAt),t.sub?'맡긴 일':'내가 뛴 일',t.sub,t.subPhone,t.sub?money(t.subPay):'',day(t.subTax),isGrp(t)?`${mates(t)[0].from}→${grpTo(t)} (${mates(t).indexOf(t)+1}/${mates(t).length})`:'']);
   const sum=L.reduce((s,t)=>s+t.amount,0), fees=L.reduce((s,t)=>s+(t.fee||0),0), got=L.reduce((s,t)=>s+recv(t),0), due=L.reduce((s,t)=>s+left(t),0), cs=C.reduce((s,c)=>s+c.amount,0);
-  const tripTotal=[S('합계',5),S('',5),S('',5),S(L.length+'건',5),S('',5),S('',5),S('',5),S('',5),S('',5),S('',5),S(sum,6),S(fees,6),S('',5),S('',5),S(got,6),S(due,6)];
-  const trip=XL.sheet([tripHead,...tripRows,...(L.length?[tripTotal]:[])],{widths:[12,12,10,14,15,15,11,26,11,26,12,11,13,12,13,13,12,16,15,28,12,15,15,15,15,17,17,11,11,15,12,12],filterRows:L.length+1});
+  const tripTotal=[S('합계',5),S('',5),S('',5),S(nJobs(L)+'건',5),S('',5),S('',5),S('',5),S('',5),S('',5),S('',5),S(sum,6),S(fees,6),S('',5),S('',5),S(got,6),S(due,6)];
+  const trip=XL.sheet([tripHead,...tripRows,...(L.length?[tripTotal]:[])],{widths:[12,12,10,14,15,15,11,26,11,26,12,11,13,12,13,13,12,16,15,28,12,15,15,15,15,17,17,11,11,15,12,12,26],filterRows:L.length+1});
   // 지출 시트: 적은 지출 + 기사 운임(맡긴 건)
   const SC=L.filter(t=>t.sub), CR=[...C.map(c=>({d:c.date,r:[day(c.date),catName(c),money(c.amount),c.cat==='기사'?[c.client,[c.from,c.to].filter(Boolean).join('→'),c.memo].filter(Boolean).join(' · '):c.memo]})),...SC.map(t=>({d:t.date,r:[day(t.date),'맡긴 일',money(t.subPay),`${t.sub} · ${cities(t,'from')}→${cities(t,'to')} · ${t.settled?'예전에 정리함':'맡긴 일'}`]}))].sort((a,b)=>a.d.localeCompare(b.d));
   const csAll=cs+SC.reduce((s,t)=>s+t.subPay,0);
@@ -1067,11 +1141,11 @@ function ledgerXlsx(list,costList,label){
   const taxSum=L.filter(t=>t.tax).reduce((s,t)=>s+t.amount,0);
   const subOut=L.filter(t=>t.sub).reduce((s,t)=>s+t.subPay,0), subSent=L.filter(t=>t.sub).reduce((s,t)=>s+subUsed(t),0);
   const paidFee=L.filter(t=>t.paid).reduce((s,t)=>s+(t.fee||0),0);
-  const byC={};L.forEach(t=>{const k=t.client||'화주 미입력',o=byC[k]||(byC[k]={n:0,a:0,g:0,d:0});o.n++;o.a+=t.amount;o.g+=recv(t);o.d+=left(t)});
+  const byC={};L.forEach(t=>{const k=t.client||'화주 미입력',o=byC[k]||(byC[k]={n:0,seen:new Set(),a:0,g:0,d:0});o.seen.add(jobKey(t));o.n=o.seen.size;o.a+=t.amount;o.g+=recv(t);o.d+=left(t)});
   const byK={};C.forEach(c=>byK[catName(c)]=(byK[catName(c)]||0)+c.amount);
   if(subOut)byK['맡긴 일']=(byK['맡긴 일']||0)+subOut; // 맡긴 건의 기사 운임도 지출
   const sumRows=[[S('아빠장부 정산 요약',8)],[S('기간',5),label],[S('만든 날',5),todayIso],[],
-    [S('항목',1),S('금액',1)],['운행 건수',S(L.length,0)],['총 운임',money(sum)],['받은 돈',money(got)],['못 받은 돈',money(due)],['수수료',money(fees)],[subOut?'지출 (기사 운임 포함)':'지출',money(cs+subOut)],['계산서 발행 운임 (공급가액)',money(taxSum)],['부가세 (10%)',money(Math.round(taxSum*0.1))],['계산서 미발행 운임',money(sum-taxSum)],
+    [S('항목',1),S('금액',1)],['운행 건수',S(nJobs(L),0)],['총 운임',money(sum)],['받은 돈',money(got)],['못 받은 돈',money(due)],['수수료',money(fees)],[subOut?'지출 (기사 운임 포함)':'지출',money(cs+subOut)],['계산서 발행 운임 (공급가액)',money(taxSum)],['부가세 (10%)',money(Math.round(taxSum*0.1))],['계산서 미발행 운임',money(sum-taxSum)],
     ...(subOut?[['실제 번 돈 (맡긴 건은 내 몫만)',money(sum-subOut)]]:[]),
     [S('순수익 (운임 − 수수료 − 지출)',5),S(sum-fees-subOut-cs,6)],[S(subOut?'들어온 돈 기준 (받은 돈 − 받은 건 수수료 − 지출 · 기사 운임은 정리된 것만)':'들어온 돈 기준 (받은 돈 − 받은 건 수수료 − 지출)',5),S(got-paidFee-subSent-cs,6)],[],
     [S('화주',1),S('건수',1),S('운임',1),S('받은 돈',1),S('남은 돈',1)],
@@ -1300,7 +1374,8 @@ function copyText(list,kind,o){
     const L=[];
     const parts=[];
     if(o.client)parts.push(t.client||'화주 미입력');
-    if(o.city)parts.push(`${cities(t,'from')} → ${cities(t,'to')}`);
+    const gm=isGrp(t)?mates(t):null; // 묶음: 상차 한 번, 하차는 곳마다
+    if(o.city)parts.push(`${cities(t,'from')} → ${gm?gm.map(x=>x.to).join('·'):cities(t,'to')}`);
     let head=parts.join(' · ');
     if(o.date)head=`[${md(t.date)}]`+(head?' '+head:'');
     if(head)L.push(head);
@@ -1314,7 +1389,8 @@ function copyText(list,kind,o){
       L.push(`상차 담당${nf}: ${who(t.fromName,t.fromPhone)}`);
       xf.forEach((x,j)=>{L.push(`상차지 ${j+2}: ${[o.city?x.c:'',x.a||'상세주소 '+NA].filter(Boolean).join(' ')}`);L.push(`상차 담당 ${j+2}: ${who(x.n,x.p)}`)});
     }
-    if(kind!=='from'){
+    if(kind!=='from'&&gm)gm.forEach((d,j)=>{L.push(`하차지 ${j+1}: ${[o.city?d.to:'',d.toAddr||'상세주소 '+NA].filter(Boolean).join(' ')}`);L.push(`하차 담당 ${j+1}: ${who(d.toName,d.toPhone)}`)});
+    else if(kind!=='from'){
       const xt=xStops(t,'to'), nt=xt.length?' 1':'';
       L.push(`하차지${nt}: ${[o.city?t.to:'',t.toAddr||'상세주소 '+NA].filter(Boolean).join(' ')}`);
       L.push(`하차 담당${nt}: ${who(t.toName,t.toPhone)}`);
@@ -1327,7 +1403,7 @@ function copyText(list,kind,o){
   }).join('\n');
 }
 const KIND={all:'전체',from:'상차',to:'하차'};
-function selList(){return [...sel].map(id=>store.get(id)).filter(t=>t&&!t.deleted)}
+function selList(){return oneEach([...sel].map(id=>store.get(id)).filter(t=>t&&!t.deleted)).map(t=>mates(t)[0])}
 function fillCopy(){
   const list=selList();
   cpOrig=copyText(list,cpKind,cpOpts);
@@ -1606,8 +1682,12 @@ let clName='', clTs=[], clShow=5;
 // 한 사람의 기록: 그 사람이 화주인 운행(내가 뛴 일) + 그 사람이 기사인 맡긴 일, 최근 순
 const personRecs=name=>{const k=pkey(name);return [...trips.filter(t=>pkey(t.client)===k&&t.amount>0).map(t=>({t,own:true})),...trips.filter(t=>t.sub&&pkey(t.sub)===k).map(t=>({t,own:false})),...pays.filter(p=>pkey(p.client)===k).map(t=>({t,own:false,pay:true}))]
   .sort((a,b)=>b.t.date.localeCompare(a.t.date)||((b.t.createdAt||0)-(a.t.createdAt||0)))};
+let clGrp=null; // 장부에서 펼친 묶음
+function clGrpHtml(t){const m=mates(t), f=m[0], rest=sumBy(m,left), total=sumBy(m,x=>x.amount), n=m.filter(done).length, open=clGrp===f.grp;
+  return `<div class="tap" data-clgrp="${esc(f.grp)}" role="button" aria-expanded="${open}"><small class="num">${md(f.date)}</small><span>${placeHtml(f,'from')} → ${esc(grpTo(f))} ${open?'▴':'▾'}</span><b class="num ${rest?'c-due':'c-paid'}">${short(rest||total)}<small> ${rest?`${n}/${m.length}곳 입금`:'입금완료'}</small></b></div>`
+    +(open?m.map((d,i)=>`<div class="clsub"><small>${noOf(i)}</small><span>${esc(d.to)}</span><b class="num ${done(d)?'c-paid':'c-due'}">${short(done(d)?d.amount:left(d))}<small> ${d.paid?`${md(d.paid)} 받음`:done(d)?'맡긴 일로 정리':d.got?'일부 받음':'미수'}</small></b></div>`).join(''):'')}
 function clListHtml(){
-  return clTs.slice(0,clShow).map(({t,own,pay})=>pay
+  return clTs.slice(0,clShow).map(({t,own,pay})=>own&&isGrp(t)?clGrpHtml(t):pay
     ?`<div><small class="num">${md(t.date)}</small><span>${ic(P.cash)}기사에게 돈 줌<button type="button" class="gvdel" data-gvdel="${t.id}">지우기</button></span><b class="num c-paid">+${short(t.amount)}<small> 줌</small></b></div>`
     :own
     ?`<div><small class="num">${md(t.date)}</small><span>${routeHtml(t)}</span><b class="num ${done(t)?'c-paid':isPlan(t)?'':'c-due'}">${short(done(t)?t.amount:left(t))}<small> ${t.paid?'받음':done(t)?'맡긴 일로 정리':isPlan(t)?'예정':(t.got||OFF.get(t.id))?`남음 (${short(t.amount)} 중)`:'미수'}</small></b></div>`
@@ -1617,19 +1697,20 @@ function clListHtml(){
 function openClient(name){clName=name;clShow=5;renderClient();$('clsheet').hidden=false;pushOverlay({csheet:true})}
 function renderClient(){
   // 그 사람의 장부: 맨 위 남은 돈 숫자 하나(+ 받을 돈 · − 줄 돈) · 내가 뛴 일과 맡긴 일을 날짜순으로
-  const name=clName, k=pkey(name), all=personRecs(name), ts=all.filter(x=>inPer(x.t.date)); clTs=ts; const pl=perLbl();
-  const own=ts.filter(x=>x.own).map(x=>x.t), subs=ts.filter(x=>!x.own).map(x=>x.t);
+  const name=clName, k=pkey(name), all=personRecs(name), seenG=new Set();
+  const ts=all.filter(x=>inPer(x.t.date)).filter(x=>{if(!x.own||!isGrp(x.t))return true;if(seenG.has(x.t.grp))return false;seenG.add(x.t.grp);return true}); clTs=ts; const pl=perLbl();
+  const own=ts.filter(x=>x.own).flatMap(x=>mates(x.t)), subs=ts.filter(x=>!x.own).map(x=>x.t);
   const bal=personBal(name), due=trips.filter(t=>pkey(t.client)===k&&owes(t)&&!isPlan(t)), oldest=due.length?due.reduce((a,t)=>t.date<a.date?t:a):null;
   const sum=own.reduce((a,t)=>a+t.amount,0), got=own.reduce((a,t)=>a+recv(t),0), subSum=subs.reduce((a,t)=>a+t.subPay,0);
   const ownAll=all.filter(x=>x.own).map(x=>x.t).sort(byNew), ct=ownAll.find(t=>t.clientPhone||t.clientName), sp=all.map(x=>x.t).find(t=>t.sub&&pkey(t.sub)===k&&t.subPhone);
   $('cl-h').textContent=name;
-  const top=bal>0?`<button type="button" class="btn cldue" id="cl-due"><span>이 사람에게 받을 돈</span><b class="num">${won(bal)}</b><small class="num">${due.length}건${oldest?` · 가장 오래된 것 ${md(oldest.date)} (${agoTxt(oldest.date)})`:''} · 눌러서 보기</small></button>`
+  const top=bal>0?`<button type="button" class="btn cldue" id="cl-due"><span>이 사람에게 받을 돈</span><b class="num">${won(bal)}</b><small class="num">${nJobs(due)}건${oldest?` · 가장 오래된 것 ${md(oldest.date)} (${agoTxt(oldest.date)})`:''} · 눌러서 보기</small></button>`
     :bal<0?`<div class="drdue"><span>이 사람에게 줄 돈</span><b class="num">${won(-bal)}</b><small>맡긴 일이 받을 돈보다 많아요. 다음에 이 사람 일을 하면 거기서 먼저 깎여요.</small><button type="button" class="btn gvbtn" data-gv="${esc(name)}">돈 줌</button></div>`
     :'<p class="clok">남은 돈 0원 · 다 정리됐어요</p>';
   const reg=personOf(name), regPh=reg&&(reg.per.phone||reg.per.phones); // 거래처에 전화가 있으면 운행에서 찾은 연락처 줄은 안 보여 줌
   $('cl-body').innerHTML=pinfoHtml(name)+perSw()+(!regPh&&(ct||sp)?`<div class="clct">${ct&&ct.clientName?`<b>${esc(ct.clientName)}</b>`:''}${(ct&&ct.clientPhone)||(sp&&sp.subPhone)?`<a class="callbtn" href="${telHref((ct&&ct.clientPhone)||sp.subPhone)}">${ic(P.phone)}${esc((ct&&ct.clientPhone)||sp.subPhone)}</a>`:''}</div>`:'')
     +top
-    +`<div class="clstats"><div><span>내가 뛴 일</span><b class="num">${own.length}건</b></div><div><span>운임 합계</span><b class="num">${short(sum)}원</b></div><div><span>받은 돈</span><b class="num c-paid">${short(got)}원</b><small>맡긴 일 포함</small></div>`
+    +`<div class="clstats"><div><span>내가 뛴 일</span><b class="num">${nJobs(own)}건</b></div><div><span>운임 합계</span><b class="num">${short(sum)}원</b></div><div><span>받은 돈</span><b class="num c-paid">${short(got)}원</b><small>맡긴 일 포함</small></div>`
     +`<div><span>맡긴 일</span><b class="num">${subs.length}건</b></div><div><span>기사 운임 합계</span><b class="num c-sub">${short(subSum)}원</b></div><div><span>마지막 일</span><b class="num">${ts.length?md(ts[0].t.date):'-'}</b></div></div>`
     +`<div class="section-title">${pl?pl+' ':''}장부 · 내가 뛴 일과 맡긴 일 <span class="num">${ts.length}건</span></div><div class="clrecent" id="cl-list">`+(ts.length?clListHtml():`<div class="empty">${pl?pl+'에는':'아직'} 기록이 없어요.</div>`)+'</div>';
 }
@@ -1637,6 +1718,7 @@ function closeClient(){$('clsheet').hidden=true;popOverlay('csheet')}
 $('clsheet').addEventListener('click',e=>{
   if(e.target===$('clsheet')||e.target.closest('#cl-close')){closeClient();return}
   if(e.target.closest('#cl-more')){clShow+=10;$('cl-list').innerHTML=clListHtml();return}
+  const cg=e.target.closest('[data-clgrp]'); if(cg){clGrp=clGrp===cg.dataset.clgrp?null:cg.dataset.clgrp;$('cl-list').innerHTML=clListHtml();return}
   const sp=e.target.closest('[data-sp]'); if(sp){setSheetPer(sp.dataset.sp);clShow=5;renderClient();return}
   if(e.target.closest('#cl-due')){ // 받을 돈 목록에서 이 화주만
     closeClient(); setTimeout(()=>{uMode='recv';uView='list';uRange=sheetPer==='month'?{start:perMonth()+'-01',end:iso(new Date(+perMonth().slice(0,4),+perMonth().slice(5,7),0))}:null;uAge=null;$('u-scope').value='client';$('u-search').value=clName;$('u-search').placeholder=SPH.client;navTab('unpaid');window.scrollTo(0,0)},60);
@@ -1660,7 +1742,7 @@ function renderTax(){
   const due=txP==='h1'?`${txY}년 7월 25일까지`:txP==='h2'?`${txY+1}년 1월 25일까지`:`${txY+1}년 5월 31일까지`;
   const row=(l,v,cls='')=>`<div class="txrow ${cls}"><span>${l}</span><b class="num">${v}</b></div>`;
   $('tx-body').innerHTML=`<p class="txdue"><b>${TXP[txP][3]} 신고</b> · ${due}<small>개인 일반과세자 기준이에요. 정확한 신고는 세무사와 확인하세요.</small></p>`
-    +`<div class="txcard"><h3>매출 (운임)</h3>`+row(`운행 <small>${L.length}건</small>`,won(sum),'sum')
+    +`<div class="txcard"><h3>매출 (운임)</h3>`+row(`운행 <small>${nJobs(L)}건</small>`,won(sum),'sum')
     +row(`계산서 발행 <small>${T.length}건</small>`,won(tSum))+row('부가세 (10%)',won(Math.round(tSum*0.1)),'sub')+row('발행 합계 (부가세 포함)',won(tSum+Math.round(tSum*0.1)),'sub')
     +row(`계산서 미발행 <small>${N.length}건</small>`,won(nSum))+`</div>`
     +`<div class="txcard"><h3>경비</h3>`+row('수수료',won(fees))+Object.entries(byK).sort((a,b)=>b[1]-a[1]).map(([k,v])=>row(esc(k),won(v),'sub')).join('')
@@ -2013,9 +2095,11 @@ document.addEventListener('click',e=>{
   const xp=e.target.closest('[data-xplace]');
   if(xp){const el=xp.closest('.xstop'),o=(el._pl||[])[+xp.dataset.xplace];if(o){el.querySelector('.xa').value=o.addr||'';el.querySelector('.xn').value=o.name||'';el.querySelector('.xp').value=o.phone||'';renderXPlaces(el);saveDraft()}return}
   const dst=e.target.closest('[data-delstop]');
-  if(dst){const el=dst.closest('.xstop'),all=[...document.querySelectorAll('#f .xstop')],i=all.indexOf(el),l=readStops(true);l.splice(i,1);renderStops(l);saveDraft();return}
+  if(dst){const el=dst.closest('.xstop'), old=el.dataset.id&&store.get(el.dataset.id);
+    if(old&&editingId!==null&&(old.paid||old.got>0)&&!dst.dataset.sure){dst.dataset.sure='1';dst.textContent='정말 빼기';toast(`${old.to}은(는) 이미 받은 돈이 있어요. 빼려면 한 번 더 눌러 주세요`);return}
+    const all=[...document.querySelectorAll('#f .xstop')],i=all.indexOf(el),l=readStops(true);l.splice(i,1);renderStops(l);saveDraft();return}
   const gso=e.target.closest('[data-do="goso"]'); // 이 운행(화주 · 날짜 · 못 받은 운임)으로 고소장 칸을 채워서 열기 (goso.js)
-  if(gso){Goso.open(store.get(gso.dataset.id));return}
+  if(gso){Goso.open(grpAsOne(store.get(gso.dataset.id)));return}
   const fill=e.target.closest('[data-fill]');
   if(fill){$(fill.dataset.fill).value=fill.dataset.v; if(fill.dataset.fill==='f-from')renderPlaces('from'); if(fill.dataset.fill==='f-to')renderPlaces('to');
     if(fill.dataset.fill==='f-client')renderCPast();
@@ -2059,12 +2143,27 @@ document.addEventListener('click',e=>{
       t.got=(t.got||0)+a; t.gotLog=(t.gotLog?t.gotLog+',':'')+v+':'+a;
       if(t.got>=t.amount)t.paid=v;
       payingId=null; saveTrip(t);
-      toast(left(t)===0?`${t.from}→${t.to} 다 받았어요${OFF.get(t.id)?' (맡긴 일로 정리 포함)':''}`:`${comma(a)}원 받았어요 · 남은 돈 ${won(left(t))}`,()=>{Object.assign(t,before);saveTrip(t);render()}); break; }
+      toast(isGrp(t)&&mates(t).every(done)?'묶음을 다 받았어요 · 입금완료':left(t)===0?`${t.from}→${t.to} 다 받았어요${OFF.get(t.id)?' (맡긴 일로 정리 포함)':''}`:`${comma(a)}원 받았어요 · 남은 돈 ${won(left(t))}`,()=>{Object.assign(t,before);saveTrip(t);render()}); break; }
     case 'unpay': { // 마지막에 받은 것 하나를 취소 (일부 받은 기록이 있으면 그만큼만 되돌림)
       const before={paid:t.paid,got:t.got,gotLog:t.gotLog}, log=(t.gotLog||'').split(',').filter(Boolean), last=log.pop();
       t.paid=null; if(last){t.got=Math.max(0,(t.got||0)-Number(last.split(':')[1]||0));t.gotLog=log.join(',')}
       saveTrip(t); toast(last&&t.got>0?`마지막 입금 ${won(Number(last.split(':')[1]))}을 취소했어요`:'미수로 되돌렸어요',()=>{Object.assign(t,before);saveTrip(t);render()}); break; }
-    case 'open': openId=openId===id?null:id; deletingId=null; payingId=null; break;
+    case 'open': openId=openId&&t&&mates(t).some(x=>x.id===openId)?null:id; deletingId=null; payingId=null; break;
+    case 'gnone': return;
+    case 'glu': { // 묶음 상차 완료는 한 번만 (다시 누르면 취소 · 하차도 같이 취소)
+      const m=mates(t), before=m.map(x=>[x,x.loadedAt,x.unloadedAt]), on=!m[0].loadedAt, d=new Date(), now=`${iso(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      m.forEach(x=>{x.loadedAt=on?now:'';if(!on)x.unloadedAt=''}); saveTrips(m);
+      toast(on?'상차 완료로 표시했어요':'상차 완료를 취소했어요',()=>{before.forEach(([x,l,u])=>{x.loadedAt=l;x.unloadedAt=u});saveTrips(m);render()}); break; }
+    case 'gul': { // 묶음의 한 곳 하차 완료
+      if(!t.loadedAt){toast('상차 완료를 먼저 눌러 주세요');break}
+      const before=t.unloadedAt, d=new Date(); t.unloadedAt=before?'':`${iso(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`; saveTrip(t);
+      toast(before?`${t.to} 하차 완료를 취소했어요`:`${t.to} 하차 완료`,()=>{t.unloadedAt=before;saveTrip(t);render()}); break; }
+    case 'delone': { // 묶음에서 이 곳만 삭제 · 콜 수수료를 갖고 있으면 다음 곳으로 옮김
+      const m=mates(t), next=m.find(x=>x!==t), fee=t.fee||0, nextFee=next?next.fee||0:0;
+      if(next&&fee){next.fee=nextFee+fee;t.fee=0} t.deleted=true; openId=next?next.id:null; deletingId=null; saveTrips(next?[t,next]:[t]);
+      toast(`${t.to}만 삭제했어요`,()=>{t.deleted=false;t.fee=fee;if(next)next.fee=nextFee;openId=t.id;saveTrips(next?[t,next]:[t]);render()}); break; }
+    case 'delall': { const m=mates(t).slice(); m.forEach(x=>x.deleted=true); deletingId=openId=null; saveTrips(m);
+      toast(`묶음 ${m.length}곳을 삭제했어요`,()=>{m.forEach(x=>x.deleted=false);saveTrips(m);render()}); break; }
     case 'del': deletingId=id; break;
     case 'delcancel': deletingId=null; break;
     case 'delcfm': removeTrip(t); deletingId=openId=null; toast('삭제했어요',()=>restoreTrip(t)); break;
@@ -2170,12 +2269,25 @@ function paintSrc(){
 // 저장된 값으로 화면 맞추기 (원콜 · 전국24시콜 · 기타 · 직접 쓴 이름)
 function setSrc(v){formSrc=!v?'':SRC_MAIN.includes(v)?v:'기타';$('f-srctext').value=formSrc==='기타'&&v!=='기타'?v:'';paintSrc()}
 // 등록 양식의 추가 상차지 · 하차지 (+ 상차지 추가 · + 하차지 추가)
-function stopBlk(k,x,i){return `<div class="xstop" data-k="${k}"><div class="xh"><b><i class="mk ${k}"></i>${k==='from'?'상차지':'하차지'} ${i+2}</b><button type="button" class="xdel" data-delstop>빼기</button></div>`
+function stopBlk(k,x,i){return `<div class="xstop" data-k="${k}" data-id="${esc(x.id||'')}"><div class="xh"><b><i class="mk ${k}"></i>${k==='from'?'상차지':'하차지'} ${i+2}</b><button type="button" class="xdel" data-delstop>빼기</button></div>`
   +`<input type="text" class="xc" placeholder="시·군 (예: ${k==='from'?'안산':'청주'})" value="${esc(x.c||'')}" aria-label="${k==='from'?'상차지':'하차지'} ${i+2} 시·군">`
+  +(k==='to'?`<div class="amtbox xamtbox"><input type="text" class="xm num" inputmode="numeric" placeholder="이곳 운임 (곳마다 받을 때)" aria-label="하차지 ${i+2} 운임" value="${x.m?comma(x.m):''}"><span>원</span></div>`:'')
   +`<input type="text" class="xa addrin" placeholder="상세주소" value="${esc(x.a||'')}" aria-label="${k==='from'?'상차지':'하차지'} ${i+2} 상세주소">`
   +`<div class="contact"><input type="text" class="xn" placeholder="담당자" value="${esc(x.n||'')}" aria-label="담당자 이름"><input type="tel" class="xp phone" inputmode="tel" placeholder="연락처" value="${esc(x.p||'')}" aria-label="연락처"></div></div>`}
-function readStops(all){return [...document.querySelectorAll('#f .xstop')].map(el=>({k:el.dataset.k,c:el.querySelector('.xc').value.trim(),a:el.querySelector('.xa').value.trim(),n:el.querySelector('.xn').value.trim(),p:el.querySelector('.xp').value.trim()})).filter(x=>all||x.c||x.a||x.n||x.p)}
-function renderStops(list){['from','to'].forEach(k=>{$('f-x'+k).innerHTML=(list||[]).filter(x=>x.k===k).map((x,i)=>stopBlk(k,x,i)).join('')});document.querySelectorAll('#f .xstop').forEach(renderXPlaces)}
+function readStops(all){return [...document.querySelectorAll('#f .xstop')].map(el=>({k:el.dataset.k,c:el.querySelector('.xc').value.trim(),a:el.querySelector('.xa').value.trim(),n:el.querySelector('.xn').value.trim(),p:el.querySelector('.xp').value.trim(),m:Number((el.querySelector('.xm')?.value||'').replace(/\D/g,''))||0,id:el.dataset.id||''})).filter(x=>all||x.c||x.a||x.n||x.p||x.m)}
+function renderStops(list){['from','to'].forEach(k=>{$('f-x'+k).innerHTML=(list||[]).filter(x=>x.k===k).map((x,i)=>stopBlk(k,x,i)).join('')});document.querySelectorAll('#f .xstop').forEach(renderXPlaces);syncGrpForm()}
+// 묶음 칸: 하차지를 더하면 첫 곳 운임 칸(위 운임과 같은 값)과 합계가 나타남 · 맡긴 일에는 없음
+function syncGrpForm(){
+  const to=readStops(true).filter(x=>x.k==='to'), own=formJob!=='sub', first=Number($('f-amt').value.replace(/\D/g,''))||0, on=own&&to.some(x=>x.m);
+  $('f-toamtbox').hidden=!(own&&to.length); if(document.activeElement!==$('f-toamt'))$('f-toamt').value=$('f-amt').value;
+  $('f-amtlbl').textContent=!own?'기사 운임':on?'운임 (하차지 1)':'운임';
+  $('f-gsum').hidden=!on; if(on)$('f-gsum').textContent=`합계 ${won(first+sumBy(to,x=>x.m))} · ${to.length+1}곳 (곳마다 따로 받아요)`;
+}
+$('f').addEventListener('input',e=>{const x=e.target;
+  if(x.classList.contains('xm')||x.id==='f-toamt'){const n=x.value.replace(/\D/g,'').slice(0,12);x.value=n?comma(Number(n)):''}
+  if(x.id==='f-toamt')$('f-amt').value=x.value;
+  if(x.classList.contains('xm')||x.id==='f-toamt'||x.id==='f-amt')syncGrpForm()});
+$('f').addEventListener('click',e=>{if(e.target.closest('[data-add]'))setTimeout(syncGrpForm,0)})
 // 추가한 곳의 시·군을 적거나 고르면: 그 시·군으로 전에 적은 주소 · 담당자 · 연락처
 function renderXPlaces(el){const q=sel=>el.querySelector(sel);if(!q('.xpl'))return;const l=placesFor(q('.xc').value), cur=[q('.xa').value,q('.xn').value,q('.xp').value].join('|');el._pl=l;
   q('.xpl').innerHTML=l.map((o,i)=>`<button type="button" data-xplace="${i}" aria-pressed="${[o.addr,o.name,o.phone].join('|')===cur}">${esc([o.addr,o.name,o.phone].filter(Boolean).join(' · '))}</button>`).join('');
@@ -2192,6 +2304,7 @@ function setJob(j){formJob=j==='sub'?'sub':'own';const sub=formJob==='sub';
   $('f-amtlbl').textContent=sub?'기사 운임':'운임'; $('f-amt').placeholder=sub?'예: 270,000':'예: 450,000';
   $('f-paidlbl').hidden=sub; $('f-taxlbl').textContent=sub?'계산서 받음 (기사가 끊어 준 계산서)':'전자 계산서 발행했어요';
   $('f-more').hidden=sub; $('f-orig').hidden=!sub;
+  syncGrpForm();
   // 맡긴 일: 상차 · 하차 담당자 이름 · 전화, 인수증 · 선착불 · 착불은 안 씀 · 메모는 안 적어도 됨
   $('f-fromname').parentElement.hidden=sub; $('f-toname').parentElement.hidden=sub; $('f-pt').hidden=sub;
   const mo=document.querySelector('label[for="f-memo"] em'); if(mo)mo.hidden=sub;
@@ -2201,7 +2314,7 @@ const readForm0=()=>({src:srcValue(),date:$('f-date').value,toDate:$('f-todate')
   fromAddr:$('f-fromaddr').value.trim(),toAddr:$('f-toaddr').value.trim(),payType:formPt,client:$('f-client').value.trim(),
   clientPhone:$('f-clientphone').value.trim(),fromPhone:$('f-fromphone').value.trim(),toPhone:$('f-tophone').value.trim(),
   clientName:$('f-clientname').value.trim(),fromName:$('f-fromname').value.trim(),toName:$('f-toname').value.trim(),
-  amount:Number($('f-amt').value.replace(/\D/g,'')),fee:Number($('f-fee').value.replace(/\D/g,''))||0,memo:$('f-memo').value.trim(),stops:(l=>l.length?JSON.stringify(l):'')(readStops().filter(x=>x.c)),extra:(o=>xpHas(o)?JSON.stringify(o):'')(xpData())});
+  amount:Number($('f-amt').value.replace(/\D/g,'')),fee:Number($('f-fee').value.replace(/\D/g,''))||0,memo:$('f-memo').value.trim(),stops:(l=>l.length?JSON.stringify(l.map(({k,c,a,n,p})=>({k,c,a,n,p}))):'')(readStops().filter(x=>x.c)),extra:(o=>xpHas(o)?JSON.stringify(o):'')(xpData())});
 const readForm=()=>{const f=readForm0();
   if(formJob!=='sub')return {...f,sub:'',subPhone:'',subPay:0};
   // 맡긴 일: 기사 칸 → sub, 기사 운임 → subPay, 원래 화주 · 운임 → client · amount (원래 화주 연락처는 고칠 때 그대로 둠)
@@ -2355,7 +2468,7 @@ function fillSnap(s){F_IDS.forEach(id=>{if(typeof s.v[id]==='string')$(id).value
 function showDraftNote(msg,canDiscard){$('f-draftmsg').textContent=msg;$('f-discard').hidden=!canDiscard;$('f-draft').hidden=!msg||formKind==='cost'}
 function loadDraftNew(){const s=readDraft(draftKey());if(s&&s.v){fillSnap(s);showDraftNote('적던 내용을 불러왔어요.',true)}}
 // 고친 게 있는지 비교할 때 쓰는 값 (더보기 펼침 여부는 빼고)
-const snapKey=s=>JSON.stringify([s.v,s.job||'own',s.xp||{},s.pt,s.paid,!!s.tax,s.src||'',(s.stops||[]).filter(x=>x.c||x.a||x.n||x.p)]);
+const snapKey=s=>JSON.stringify([s.v,s.job||'own',s.xp||{},s.pt,s.paid,!!s.tax,s.src||'',(s.stops||[]).filter(x=>x.c||x.a||x.n||x.p||x.m)]);
 let editOrig='';
 // 수정하다가 [수정 저장]·[수정 취소] 없이 나가면(탭 이동·뒤로 버튼) 고친 내용을 보관하고 돌아갈지 물어봄
 function leaveEdit(){
@@ -2395,10 +2508,11 @@ $('f-more').addEventListener('toggle',saveDraft);
 $('f-discard').onclick=()=>{resetForm();ls.set(draftKey(),'');$('f-date').focus()};
 function startEdit(t){
   if(!t)return;
+  t=mates(t)[0];
   backView=view==='add'?'ledger':view;
   formKind=t.sub?'sub':'trip'; resetForm(); editingId=t.id; setMode();
   fillTrip(t);
-  $('f-paidnow').checked=!t.sub&&!!t.paid; $('f-taxnow').checked=t.sub?!!t.subTax:!!t.tax;
+  $('f-paidnow').checked=!t.sub&&mates(t).every(x=>x.paid); $('f-taxnow').checked=t.sub?!!t.subTax:mates(t).every(x=>x.tax);
   syncMore();
   editOrig=snapKey(formSnap()); hideAsk();
   view='add'; payingId=deletingId=null; pushOverlay({edit:true,v:'add'}); render(); window.scrollTo(0,0);
@@ -2416,7 +2530,9 @@ function fillTrip(t){
     $('f-client').value=t.sub; $('f-clientphone').value=t.subPhone||''; $('f-clientname').value=''; $('f-amt').value=comma(t.subPay); $('f-fee').value='';
     $('f-oclient').value=t.client||''; $('f-oamt').value=t.amount?comma(t.amount):''; setJob('sub'); $('f-orig').open=!!(t.client||t.amount);
   } else setJob('own');
-  renderStops(stopsOf(t)); setXp(parseXp(t.extra)); paintTod(); renderPlaces('from'); renderPlaces('to'); renderCPast();
+  const gm=mates(t);
+  if(gm.length>1){$('f-paidnow').checked=gm.every(x=>x.paid);$('f-taxnow').checked=gm.every(x=>x.tax)}
+  renderStops([...stopsOf(t),...gm.slice(1).map(d=>({k:'to',c:d.to,a:d.toAddr,n:d.toName,p:d.toPhone,m:d.amount,id:d.id}))]); setXp(parseXp(t.extra)); paintTod(); renderPlaces('from'); renderPlaces('to'); renderCPast();
 }
 // 등록할 때 전에 적었던 화주면 한 줄로: 받음 몇 건 · 못 받음 몇 건(남은 돈) · [자세히]
 function renderCPast(){
@@ -2425,12 +2541,48 @@ function renderCPast(){
   renderPFPlaces();
   const recs=name?personRecs(name).filter(x=>x.t.id!==editingId):[];
   box.hidden=!recs.length; if(!recs.length){box.innerHTML='';return}
-  const paid=recs.filter(x=>x.own&&done(x.t)).length, bal=personBal(name);
+  const paid=nJobs(recs.filter(x=>x.own&&pass(x.t,'paid')).map(x=>x.t)), bal=personBal(name);
   box.innerHTML=`<span class="cpo">받음 ${paid}</span>`
     +(bal>0?`<span class="cpn">받을 돈 ${short(bal)}원</span>`:bal<0?`<span class="cpsub">줄 돈 ${short(-bal)}원</span>`:'<span class="cpo">남은 돈 0원</span>')
     +`<button type="button" class="linkbtn" data-do="client" data-c="${esc(name)}">자세히</button>`;
 }
 $('f-client').addEventListener('input',renderCPast);
+// 묶음 저장: 내리는 곳마다 기록 하나 · 입금 · 계산서 · 하차 · 문자 기록은 곳마다 그대로 두고 함께 쓰는 칸만 바꿈
+function saveGroup(f,tos,cur,old){
+  const now=Date.now(), date=f.date, paidOn=$('f-paidnow').checked, taxOn=$('f-taxnow').checked;
+  const drops=[{id:cur?cur.id:'',to:f.to,toAddr:f.toAddr,toName:f.toName,toPhone:f.toPhone,amount:f.amount},
+    ...tos.map(x=>({id:x.id,to:x.c,toAddr:x.a,toName:x.n,toPhone:x.p,amount:x.m}))];
+  const stops=JSON.parse(f.stops||'[]').filter(x=>x.k==='from'), xp=parseXp(f.extra);
+  const grp=drops.length>1?((cur&&cur.grp)||newId()):'';
+  const wasPaid=old.length>0&&old.every(x=>x.paid), wasTax=old.length>0&&old.every(x=>x.tax);
+  const snap=old.map(r=>({r,v:{...r}})), fresh=[];
+  const recs=drops.map((d,i)=>{
+    let r=old.find(x=>x.id===d.id);
+    if(!r){r={id:newId(),createdAt:now+i,updatedAt:0,deleted:false,paid:null,got:0,gotLog:'',tax:'',smsAt:'',subTax:'',loadedAt:old[0]?old[0].loadedAt:'',unloadedAt:''};fresh.push(r)}
+    const ex={client:xp.client||[],from:xp.from||[],to:i===0?xp.to||[]:[]};
+    const {id,...drop}=d;
+    Object.assign(r,f,drop,{fee:i===0?f.fee:0,stops:stops.length?JSON.stringify(stops):'',extra:xpHas(ex)?JSON.stringify(ex):'',grp,grpNo:grp?String(i+1):'',stopAt:'',settled:''});
+    // 체크를 새로 켜면 모두 받음 · 원래 다 받음이던 걸 끄면 모두 되돌림 · 그 밖에는 곳마다 있던 그대로
+    if(paidOn&&!wasPaid)r.paid=r.paid||(cur?todayIso:date); else if(!paidOn&&wasPaid)r.paid=null;
+    if(taxOn&&!wasTax)r.tax=r.tax||todayIso; else if(!taxOn&&wasTax)r.tax='';
+    return r});
+  const gone=old.filter(x=>!recs.includes(x)); gone.forEach(x=>x.deleted=true);
+  saveTrips([...recs,...gone]);
+  const label=drops.length>1?`${cities(f,'from')}→${drops[0].to} 외 ${drops.length-1}곳`:`${cities(f,'from')}→${f.to}`, first=recs[0];
+  if(cur){
+    resetForm();
+    if(backView==='cal'){const d=parseD(date);calY=d.getFullYear();calM=d.getMonth();calSel=date}
+    if(backView==='ledger'&&!(ledRange&&inRange({date},ledRange))){const d=parseD(date);ledY=d.getFullYear();ledM=d.getMonth();ledRange=null}
+    view=backView; openId=first.id; popOverlay('edit'); render(); window.scrollTo(0,0);
+    toast(`${label} 고쳤어요`,()=>{snap.forEach(x=>Object.assign(x.r,x.v));fresh.forEach(r=>r.deleted=true);saveTrips([...snap.map(x=>x.r),...fresh]);render()});
+    return;
+  }
+  calY=parseD(date).getFullYear();calM=parseD(date).getMonth();calSel=date;calFilter='all';
+  ls.set(draftKey(),''); resetForm(); goCal();
+  toast(`${label} 묶음으로 저장했어요`,()=>{recs.forEach(r=>r.deleted=true);saveTrips(recs)});
+  if(f.client&&!personOf(f.client))setTimeout(()=>askRegister({name:f.client,tags:['client'],phone:f.clientPhone,manager:f.clientName}),600);
+}
+
 // 또 등록: 이 운행 그대로(화주·담당자·상차지·하차지·운임·메모) 새 등록 화면에 채움
 // 상차일은 오늘, 하차일은 원래처럼 며칠 뒤 · 입금 · 계산서 · 상차/하차 완료는 비워 둠
 function againTrip(t){
@@ -2455,6 +2607,15 @@ $('f').addEventListener('submit',e=>{
   if(miss.length){$('f-err').textContent=`${miss.join(', ')}을(를) 입력해 주세요.`;return}
   if(f.toDate&&f.toDate<f.date){$('f-err').textContent='하차일이 상차일보다 빨라요. 날짜를 확인해 주세요.';return}
   if(f.toDate===f.date)f.toDate=''; // 같은 날이면 비워 둠 (상차일과 같은 날로 봄)
+  // 묶음: 추가 하차지에 운임이 하나라도 있거나, 원래 묶음이던 것을 고칠 때
+  if(formJob!=='sub'){
+    const tos=readStops().filter(x=>x.k==='to'), cur=editingId!==null?store.get(editingId):null, old=cur?mates(cur):[];
+    if(tos.some(x=>x.m)||old.length>1){
+      const miss=tos.findIndex(x=>!x.m||!x.c);
+      if(miss>=0){$('f-err').textContent=`하차지 ${miss+2}의 운임도 적어 주세요. 곳마다 받을 때는 모든 하차지에 운임이 필요해요.`;return}
+      saveGroup(f,tos,cur,old); return;
+    }
+  }
   if(editingId!==null){
     const t=store.get(editingId);
     if(!t){resetForm();popOverlay('edit');go(backView);return}

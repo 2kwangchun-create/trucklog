@@ -410,7 +410,30 @@ body.selecting .row .legs{display:none}
 .catgrid .subcat{grid-column:1/-1;border-color:var(--sub);color:var(--sub);background:var(--sub-soft)}
 .catgrid .subcat small{font-size:12px;font-weight:500;opacity:.85;margin-left:4px}
 /* 맡긴 일에선 상세주소 · 전에 갔던 곳(주소 채우기)은 안 씀 */
-#f.subjob .addrin,#f.subjob .places,#f.subjob .xstop .contact{display:none!important}
+#f.subjob .addrin,#f.subjob .places,#f.subjob .xstop .contact,#f.subjob .xamtbox,#f.subjob .gsum{display:none!important}
+/* 묶음 운행 */
+.xamtbox[hidden]{display:none}
+.gsum{margin:2px 0 0;font-weight:700;color:var(--accent);text-align:right}
+.gsum[hidden]{display:none}
+.gstate{grid-column:1/-1;font-size:15px}
+.gcnt{font-weight:700;color:var(--late)}
+.chip.gdone{font-size:14px;font-weight:800}
+.gdrops{display:flex;flex-direction:column;gap:10px}
+.gdrop{border:1px solid var(--line2);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.gdrop.paid{border-color:var(--line);opacity:.92}
+.ghd{display:flex;align-items:baseline;gap:8px;font-size:17px}
+.ghd b{flex:1;min-width:0}
+.gno{font-weight:800;color:var(--accent)}
+.gamt{font-weight:800}
+.gchips{display:flex;flex-wrap:wrap;gap:6px}
+.gbtns{display:flex;gap:8px;flex-wrap:wrap}
+.gbtns .btn{flex:1 1 90px;min-height:44px;padding-left:8px;padding-right:8px}
+.gunl.done{color:var(--paid)}
+.gunl small{font-weight:600}
+.gdel{display:flex;flex-direction:column;gap:8px}
+.gdel .btn{min-height:44px}
+.clrecent .tap{cursor:pointer}
+.clrecent .clsub{padding-left:14px;background:var(--bg)}
 #f.subjob .card{border-color:var(--sub-soft)}
 .origbox{display:flex;flex-direction:column;gap:8px}
 .cpast .cpsub{background:var(--sub-soft);color:var(--sub)}
@@ -1105,7 +1128,9 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
       <div class="card field"><label for="f-to"><i class="mk to"></i>하차지 <em>*</em></label><input type="text" id="f-to" placeholder="시·군 (예: 대전)">
         <input type="text" id="f-toaddr" class="addrin" placeholder="상세주소 (예: 대덕구 대화로 100)" aria-label="하차지 상세주소">
         <div class="contact"><input type="text" id="f-toname" placeholder="하차 담당자" aria-label="하차지 담당자 이름"><input type="tel" id="f-tophone" class="phone" inputmode="tel" placeholder="하차지 연락처" aria-label="하차지 연락처"></div><div class="xpbox phx" id="f-xp-to"></div><button type="button" class="addphone phx" data-addphone="to">+ 연락처 추가</button>
+        <div class="amtbox xamtbox" id="f-toamtbox" hidden><input type="text" id="f-toamt" class="num" inputmode="numeric" placeholder="하차지 1 운임" aria-label="하차지 1 운임"><span>원</span></div>
         <div class="xstops" id="f-xto"></div><button type="button" class="addstop" data-addstop="to"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>하차지 추가</button>
+        <p class="gsum num" id="f-gsum" hidden></p>
         <details class="more todmore" id="f-todmore"><summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="f-todlbl">하차일 더보기</span><span id="f-todsum"></span></summary><div class="todate"><label for="f-todate">하차일</label><input type="date" id="f-todate">
           <div class="quick"><button type="button" data-tod="0">같은 날</button><button type="button" data-tod="1">다음 날</button><button type="button" data-tod="2">모레</button></div>
           <small class="hint small">비워 두면 상차일과 같은 날로 봐요</small></div></details></div>
