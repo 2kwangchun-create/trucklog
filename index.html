@@ -411,6 +411,21 @@ body.selecting .row .legs{display:none}
 .catgrid .subcat small{font-size:12px;font-weight:500;opacity:.85;margin-left:4px}
 /* 맡긴 일에선 상세주소 · 전에 갔던 곳(주소 채우기)은 안 씀 */
 #f.subjob .addrin,#f.subjob .places,#f.subjob .xstop .contact,#f.subjob .xamtbox,#f.subjob .gsum{display:none!important}
+/* 묶음 목록 */
+#tplside{position:fixed;top:84px;max-height:calc(100% - 190px);overflow-y:auto;display:flex;flex-direction:column;gap:8px;z-index:5}
+#tplside[hidden],#f-tplbtn[hidden],#f-tplnamebox[hidden]{display:none}
+.tplist{display:flex;flex-direction:column;gap:8px}
+.tpnew{font-size:15px;padding-left:6px;padding-right:6px}
+.tpit{flex:none;background:var(--surface);border:1px solid var(--line2);border-radius:12px;overflow:hidden}
+.tpuse{display:block;width:100%;background:none;border:0;color:var(--fg);text-align:left;padding:10px 10px 6px;font:inherit;overflow-wrap:anywhere}
+.tpuse b,.tpuse span{display:block}
+.tpuse span{font-size:14px;color:var(--muted)}
+.tpbt{display:flex;justify-content:space-between;border-top:1px solid var(--line)}
+.tpbt button{display:flex;align-items:center;gap:4px;background:none;border:0;color:var(--muted);font:inherit;font-size:13px;padding:8px 10px;min-height:40px}
+body.tplshift .app{margin-right:0}
+body.tplshift nav.tabs{justify-content:flex-end;padding-left:0;padding-right:0}
+body.tplshift nav.tabs .in{margin:0}
+#f.tplmode .field:has(#f-date),#f.tplmode .field:has(#f-memo),#f.tplmode #f-todmore,#f.tplmode #f-paidlbl,#f.tplmode .check:has(#f-taxnow),#f.tplmode #f-job{display:none}
 /* 묶음 운행 */
 .xamtbox[hidden]{display:none}
 .amtbox.xamtbox{min-height:50px;padding:0 14px;gap:8px;border:1px solid var(--line2)}
@@ -1128,10 +1143,11 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
 
   <!-- 입력 -->
   <section class="view" id="v-add" hidden>
-    <header class="top form-top"><h1 id="f-title">운행 등록</h1><span class="hint small" id="f-req">* 꼭 적을 것</span><button type="button" class="btn ghost small" id="f-cancel" hidden>수정 취소</button></header>
+    <header class="top form-top"><h1 id="f-title">운행 등록</h1><button type="button" class="btn ghost small" id="f-tplbtn" hidden>묶음</button><span class="hint small" id="f-req">* 꼭 적을 것</span><button type="button" class="btn ghost small" id="f-cancel" hidden>수정 취소</button></header>
     <div class="seg kind" id="f-kind" role="group" aria-label="무엇을 적을까요"><button type="button" data-fkind="trip" aria-pressed="true">운행</button><button type="button" data-fkind="cost" aria-pressed="false">지출</button></div>
     <p class="notice draftnote" id="f-draft" hidden><span id="f-draftmsg"></span><button type="button" class="linkbtn" id="f-discard">지우고 새로 쓰기</button></p>
     <form class="form" id="f" novalidate>
+      <div class="card field" id="f-tplnamebox" hidden><label for="f-tplname">묶음 이름 <small>(비워 두면 저절로 붙어요)</small></label><input type="text" id="f-tplname"></div>
       <div class="seg kind job" id="f-job" hidden role="group" aria-label="누가 뛴 일인가요"><button type="button" data-job="own" aria-pressed="true">내가 뛴 일</button><button type="button" data-job="sub" aria-pressed="false">맡긴 일</button></div>
       <p class="hint small jobhint" id="f-jobhint" hidden><b>맡긴 일</b> · 기사 운임만큼 그 기사에게 받을 돈이 깎여요. <button type="button" class="linkbtn" id="f-tocost">다른 지출 고르기</button></p>
       <div class="card field"><span class="flabel">어떤 콜로 받았나요?<small>(안 골라도 돼요)</small></span>
@@ -1331,6 +1347,14 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
       <label for="gv-amt">얼마 줬어요?<small id="gv-hint"></small></label><div class="amtbox"><input type="text" id="gv-amt" class="num" inputmode="numeric"><span>원</span></div>
       <p class="hint small">덜 줬으면 준 만큼만 적으세요. 남은 돈은 계속 줄 돈으로 남아요.</p></div>
     <div class="btnrow"><button type="button" class="btn gvok" id="gv-ok">줬어요</button><button type="button" class="btn ghost" id="gv-no">취소</button></div>
+  </div>
+</div>
+<!-- 묶음 목록: 화면이 넓으면 왼쪽 세로(tplside), 좁으면 아래에서 올라오는 창(tplsheet) -->
+<aside id="tplside" aria-label="묶음" hidden></aside>
+<div class="sheet" id="tplsheet" role="dialog" aria-modal="true" aria-labelledby="tp-h" hidden>
+  <div class="sheet-in">
+    <div class="sheethead"><h2 id="tp-h">묶음</h2><button type="button" class="ib" id="tp-close" aria-label="닫기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="tplist" id="tp-list"></div>
   </div>
 </div>
 <!-- 거래처 목록: 화주 / 기사 묶음 · 이름마다 남은 돈 · 누르면 그 사람 장부 -->

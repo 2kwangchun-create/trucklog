@@ -145,7 +145,7 @@ const DB={
 const store=new Map();
 let trips=[], costs=[], pays=[], people=[]; // pays: 기사에게 준 돈 (kind 'pay' · client=사람 · amount) · people: 거래처 (kind 'person' · client=이름 · per)
 function rebuild(){const live=[...store.values()].filter(t=>!t.deleted);trips=live.filter(t=>!t.kind||t.kind==='trip');buildGroups();costs=live.filter(t=>t.kind==='cost');pays=live.filter(t=>t.kind==='pay');people=live.filter(t=>t.kind==='person');buildPeople();buildOffsets();if(!migBusy&&typeof needMig==='function'&&needMig())setTimeout(migrateSubs,300);schedPeopleMig()}
-const STR=['date','client','clientName','clientPhone','from','fromAddr','fromName','fromPhone','to','toAddr','toName','toPhone','payType','memo','kind','cat','src','smsAt','tax','toDate','loadedAt','unloadedAt','gotLog','stops','sub','subPhone','subPaid','subTax','link','stopAt','settled','extra','grp','grpNo'];
+const STR=['date','client','clientName','clientPhone','from','fromAddr','fromName','fromPhone','to','toAddr','toName','toPhone','payType','memo','kind','cat','src','smsAt','tax','toDate','loadedAt','unloadedAt','gotLog','stops','sub','subPhone','subPaid','subTax','link','stopAt','settled','extra','grp','grpNo','tplName','usedAt','drops'];
 function normalize(r){
   const t={id:String(r.id),createdAt:Number(r.createdAt)||Number(r.updatedAt)||Date.now(),updatedAt:Number(r.updatedAt)||0,deleted:!!r.deleted,
     amount:Math.max(0,Math.round(Number(r.amount)||0)),fee:Math.max(0,Math.round(Number(r.fee)||0)),got:Math.max(0,Math.round(Number(r.got)||0)),cut:Math.max(0,Math.round(Number(r.cut)||0)),subPay:Math.max(0,Math.round(Number(r.subPay)||0)),subCash:Math.max(0,Math.round(Number(r.subCash)||0)),paid:r.paid?String(r.paid):null};
@@ -180,6 +180,7 @@ function actDesc(t){
   if(t.kind==='cost')return `지출 · ${t.cat==='기사'?'맡긴 일':t.cat||'기타'} ${comma(t.amount)}원`;
   if(t.kind==='pay')return `기사에게 돈 줌 · ${t.client||''} ${comma(t.amount)}원`;
   if(t.kind==='person')return `거래처 · ${t.client||''}`;
+  if(t.kind==='grptpl')return `묶음 목록 · ${tplLabel(t)}`;
   if(t.sub)return `맡긴 일 · ${t.sub} ${comma(t.subPay)}원`;
   return `운행 · ${t.from||''}→${t.to||''} ${comma(t.amount)}원`;
 }
@@ -1985,6 +1986,7 @@ function render(){
   document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===view));
   if(view==='unpaid')renderUnpaid(); else if(view==='cal')renderCal(); else if(view==='ledger')renderLedger();
   else if(view==='add'){if(formKind==='cost')renderCostRecent()} else renderSettings();
+  syncTpl();
 }
 let undoFn=null,toastTimer=null;
 function toast(msg,undo){
@@ -1998,7 +2000,7 @@ function go(v){view=v;payingId=openId=deletingId=costOpen=costDel=null;render();
 // 기록 단계: 0 맨 아래(종료 경계) · 1 달력 · 2 다른 탭 · 3 그 위에 열린 화면(수정, 기간 선택)
 let pendingTab=null, exitTimer=null;
 const curLvl=()=>(history.state&&history.state.lvl)||0;
-function closeOverlays(){if(editingId!==null)leaveEdit();if(costEditId!==null)resetCost();uPanel=false}
+function closeOverlays(){if(tplEditId)resetForm();if(editingId!==null)leaveEdit();if(costEditId!==null)resetCost();uPanel=false}
 function navTab(v){
   if(selMode)exitSelect();
   const lvl=curLvl();
@@ -2039,6 +2041,8 @@ window.addEventListener('popstate',e=>{
   if(!$('calsheet').hidden&&!s.jump)$('calsheet').hidden=true;
   if(!$('ledsheet').hidden&&!s.lpick)$('ledsheet').hidden=true;
   if(selMode&&!s.select&&!s.sheet)exitSelect(true);
+  if(!$('tplsheet').hidden&&!s.tplsheet)$('tplsheet').hidden=true;
+  if(tplEditId&&!s.tpl){resetForm();loadDraftNew()}
   if(editingId!==null&&!s.edit)leaveEdit();
   if(costEditId!==null&&!s.cedit)resetCost();
   if(s.v&&s.v!==view){view=s.v;openId=null;window.scrollTo(0,0)}
@@ -2344,14 +2348,17 @@ function setMode(){
   $('f-title').textContent=(cost?'지출 ':sub?'맡긴 일 ':'운행 ')+(ed?'수정':'등록');
   $('f-submit').textContent=editingId!==null?'수정 저장':'저장';
   $('cf-submit').textContent=costEditId!==null?'수정 저장':'지출 저장';
-  $('f-cancel').hidden=!ed;
-  $('f-kind').hidden=editingId!==null||costEditId!==null;
+  const tm=!!tplEditId;
+  if(tm){$('f-title').textContent='묶음 고치기';$('f-submit').textContent='묶음 저장';$('f-draft').hidden=true}
+  $('f-cancel').hidden=!ed&&!tm; $('f-cancel').textContent=tm?'취소':'수정 취소';
+  $('f').classList.toggle('tplmode',tm); $('f-tplnamebox').hidden=!tm; $('f-req').hidden=tm;
+  $('f-kind').hidden=tm||editingId!==null||costEditId!==null;
   $('f').hidden=cost; $('cf').hidden=!cost;
   if(cost)$('f-draft').hidden=true;
   document.querySelectorAll('#f-kind [data-fkind]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.fkind===(sub?'cost':formKind)));
 }
 // 운행 · 지출 · 지출 › 맡긴 일: 운행과 맡긴 일은 같은 양식(칸 제목만 다름) · 적던 것은 따로 보관(draftNew · draftSub)
-function setKind(k){const was=formKind;formKind=k;setMode();if(k==='cost')renderCostRecent();else{if((was==='sub')!==(k==='sub'))resetForm();loadDraftNew()}}
+function setKind(k){const was=formKind;formKind=k;setMode();if(k==='cost')renderCostRecent();else{if((was==='sub')!==(k==='sub'))resetForm();loadDraftNew()}syncTpl()}
 const draftKey=()=>formKind==='sub'?'draftSub':'draftNew';
 
 // ---------- 지출 기록 ----------
@@ -2455,7 +2462,7 @@ function setXp(o){o=o||{};['client','from','to'].forEach(k=>{$('f-xp-'+k).innerH
 function parseXp(s){try{return JSON.parse(s||'{}')||{}}catch(_){return {}}}
 // 자세히 화면: 추가 연락처도 전화 · 번호 복사와 함께
 function xpHtml(t,k){return (parseXp(t.extra)[k]||[]).map(x=>ctHtml(x.p,x.n)).join('')}
-function resetForm(keepDraft){if(editingId!==null&&!keepDraft)ls.set('draftEdit','');editingId=null;$('f').reset();$('f-date').value=todayIso;$('f-err').textContent='';setPt('인수증');setSrc('');$('f-more').open=false;$('f-todmore').open=false;$('f-orig').open=false;setJob(formKind==='sub'?'sub':'own');setMode(false);showDraftNote('');renderStops([]);setXp({});paintTod();renderPlaces('from');renderPlaces('to');renderCPast()}
+function resetForm(keepDraft){if(editingId!==null&&!keepDraft)ls.set('draftEdit','');editingId=null;formTpl=false;formTplUse='';tplEditId=null;$('f').reset();$('f-date').value=todayIso;$('f-err').textContent='';setPt('인수증');setSrc('');$('f-more').open=false;$('f-todmore').open=false;$('f-orig').open=false;setJob(formKind==='sub'?'sub':'own');setMode(false);showDraftNote('');renderStops([]);setXp({});paintTod();renderPlaces('from');renderPlaces('to');renderCPast()}
 // 하차일 [같은 날 · 다음 날 · 모레] 중 지금 값에 맞는 버튼 표시 (비어 있으면 같은 날)
 // 하차일은 [+ 하차일]을 눌러야 펼쳐짐 · 날짜가 있으면(수정 · 또 등록 · 적던 것) 펼쳐서 보여줌
 function paintTod(){const d=$('f-date').value,v=$('f-todate').value,n=v&&d?Math.round((parseD(v)-parseD(d))/86400000):0;
@@ -2470,14 +2477,14 @@ function syncMore(){if($('f-fee').value.trim())$('f-more').open=true}
 // draftNew: 새로 적던 것 (저장하거나 [새로 쓰기]를 누를 때까지) · draftEdit: 고치던 것 (수정 저장·취소하면 지움)
 const F_IDS=['f-oclient','f-oamt','f-date','f-todate','f-client','f-clientname','f-clientphone','f-from','f-fromaddr','f-fromname','f-fromphone','f-to','f-toaddr','f-toname','f-tophone','f-amt','f-fee','f-memo'];
 const readDraft=k=>{try{return JSON.parse(ls.get(k)||'null')}catch(_){return null}};
-function formSnap(){const v={};F_IDS.forEach(id=>v[id]=$(id).value);return {v,job:formJob,xp:xpData(true),stops:readStops(true),src:srcValue(),pt:formPt,paid:$('f-paidnow').checked,tax:$('f-taxnow').checked,more:$('f-more').open}}
+function formSnap(){const v={};F_IDS.forEach(id=>v[id]=$(id).value);return {v,job:formJob,xp:xpData(true),stops:readStops(true),src:srcValue(),pt:formPt,paid:$('f-paidnow').checked,tax:$('f-taxnow').checked,more:$('f-more').open,tpl:formTpl,use:formTplUse}}
 function saveDraft(){
-  if(view!=='add'||formKind==='cost')return;
+  if(view!=='add'||formKind==='cost'||tplEditId)return;
   if(editingId!==null){ls.set('draftEdit',JSON.stringify({id:editingId,back:backView,orig:editOrig,...formSnap()}));return}
   const s=formSnap(), blank=F_IDS.every(id=>id==='f-date'||!s.v[id].trim())&&!readStops().length&&!xpHas(s.xp)&&s.pt==='인수증'&&!s.paid&&!s.tax&&!s.src;
   ls.set(draftKey(),blank?'':JSON.stringify(s));
 }
-function fillSnap(s){F_IDS.forEach(id=>{if(typeof s.v[id]==='string')$(id).value=s.v[id]});setJob(formKind==='sub'?'sub':'own');if($('f-oclient').value||$('f-oamt').value)$('f-orig').open=true;renderStops(s.stops||[]);setXp(s.xp);setPt(s.pt||'인수증');setSrc(s.src||'');$('f-paidnow').checked=!!s.paid;$('f-taxnow').checked=!!s.tax;$('f-more').open=!!s.more;syncMore();paintTod();renderPlaces('from');renderPlaces('to');renderCPast()}
+function fillSnap(s){formTpl=!!s.tpl;formTplUse=s.use||'';F_IDS.forEach(id=>{if(typeof s.v[id]==='string')$(id).value=s.v[id]});setJob(formKind==='sub'?'sub':'own');if($('f-oclient').value||$('f-oamt').value)$('f-orig').open=true;renderStops(s.stops||[]);setXp(s.xp);setPt(s.pt||'인수증');setSrc(s.src||'');$('f-paidnow').checked=!!s.paid;$('f-taxnow').checked=!!s.tax;$('f-more').open=!!s.more;syncMore();paintTod();renderPlaces('from');renderPlaces('to');renderCPast()}
 function showDraftNote(msg,canDiscard){$('f-draftmsg').textContent=msg;$('f-discard').hidden=!canDiscard;$('f-draft').hidden=!msg||formKind==='cost'}
 function loadDraftNew(){const s=readDraft(draftKey());if(s&&s.v){fillSnap(s);showDraftNote('적던 내용을 불러왔어요.',true)}}
 // 고친 게 있는지 비교할 때 쓰는 값 (더보기 펼침 여부는 빼고)
@@ -2591,10 +2598,92 @@ function saveGroup(f,tos,cur,old){
     return;
   }
   calY=parseD(date).getFullYear();calM=parseD(date).getMonth();calSel=date;calFilter='all';
+  const made=formTpl&&grp?addTpl(f,tos):null; touchTpl(formTplUse);
   ls.set(draftKey(),''); resetForm(); goCal();
-  toast(`${label} 묶음으로 저장했어요`,()=>{recs.forEach(r=>r.deleted=true);saveTrips(recs)});
+  toast(`${label} 묶음으로 저장했어요${made?' · 묶음 목록에 남겼어요':''}`,()=>{recs.forEach(r=>r.deleted=true);if(made)made.deleted=true;saveTrips(made?[...recs,made]:recs)});
   if(f.client&&!personOf(f.client))setTimeout(()=>askRegister({name:f.client,tags:['client'],phone:f.clientPhone,manager:f.clientName}),600);
 }
+
+// 묶음 목록 (kind 'grptpl'): [새 묶음 만들기]로 저장한 묶음이 남고, 누르면 날짜만 오늘로 채움 · 운행 · 통계 · 엑셀에는 안 나옴
+var formTpl=false, formTplUse='', tplEditId=null;
+const tplList=()=>[...store.values()].filter(t=>t.kind==='grptpl'&&!t.deleted).sort((a,b)=>String(b.usedAt).localeCompare(String(a.usedAt))||b.createdAt-a.createdAt);
+const tplDrops=t=>parseJ(t.drops,[]);
+const tplSub=t=>`${t.to} 외 ${tplDrops(t).length}곳`;
+const tplLabel=t=>t.tplName||`${t.client||t.from} · ${tplSub(t)}`;
+// 똑같은 묶음: 화주 · 상차지 · 하차지가 같음
+const tplKey=t=>[t.client,t.from,...stopsOf(t).filter(x=>x.k==='from').map(x=>x.c),t.to,...tplDrops(t).map(x=>x.c)].map(v=>String(v||'').trim()).join('|');
+function tplData(f,tos){const d={};['client','clientName','clientPhone','src','from','fromAddr','fromName','fromPhone','to','toAddr','toName','toPhone','payType','stops','extra'].forEach(k=>d[k]=f[k]||'');
+  d.stops=JSON.stringify(parseJ(f.stops,[]).filter(x=>x.k==='from')); d.amount=f.amount; d.fee=f.fee;
+  d.drops=JSON.stringify(tos.map(({c,a,n,p,m})=>({c,a,n,p,m}))); return d}
+function addTpl(f,tos){
+  const t=normalize({...tplData(f,tos),id:newId(),createdAt:Date.now(),kind:'grptpl',date:todayIso,usedAt:new Date().toISOString()});
+  if(tplList().some(x=>tplKey(x)===tplKey(t)))return null;
+  saveTrip(t); return t;
+}
+function touchTpl(id){const t=id&&store.get(id);if(t&&!t.deleted){t.usedAt=new Date().toISOString();saveTrip(t)}}
+function fillTpl(t){
+  setSrc(t.src||'');
+  const v={client:t.client,clientname:t.clientName,clientphone:t.clientPhone,from:t.from,fromaddr:t.fromAddr,fromname:t.fromName,fromphone:t.fromPhone,to:t.to,toaddr:t.toAddr,toname:t.toName,tophone:t.toPhone};
+  Object.entries(v).forEach(([k,x])=>$('f-'+k).value=x||'');
+  $('f-amt').value=comma(t.amount); $('f-fee').value=t.fee?comma(t.fee):''; setPt(t.payType||'인수증');
+  renderStops([...stopsOf(t),...tplDrops(t).map(x=>({k:'to',...x}))]); setXp(parseXp(t.extra)); syncMore(); renderPlaces('from'); renderPlaces('to'); renderCPast();
+}
+// 적던 내용이 있었으면 알림의 [되돌리기]로 다시 불러옴
+function replaceForm(fill,note){
+  const prev=readDraft('draftNew');
+  resetForm(); fill(); saveDraft(); showDraftNote(note,true); syncTpl(); window.scrollTo(0,0);
+  if(prev&&prev.v)toast('적던 내용 대신 묶음을 열었어요',()=>{if(view!=='add')navTab('add');resetForm();fillSnap(prev);saveDraft();showDraftNote('적던 내용을 다시 불러왔어요.',true)});
+}
+const newTpl=()=>replaceForm(()=>{formTpl=true;renderStops([{k:'to'}])},'새 묶음이에요. 곳마다 운임을 적고 저장하면 묶음 목록에 남아요.');
+function useTpl(id){const t=store.get(id);if(!t)return;
+  replaceForm(()=>{fillTpl(t);formTplUse=t.id},`'${tplLabel(t)}' 묶음을 채웠어요. 운임을 확인하고 메모를 적어 저장하세요.`)}
+function startTplEdit(id,fromSheet){
+  const t=store.get(id);if(!t)return;
+  saveDraft(); resetForm(); tplEditId=id;
+  if(fromSheet)history.replaceState({...history.state,tplsheet:false,tpl:true},''); else pushOverlay({tpl:true});
+  setMode(); fillTpl(t); $('f-tplname').value=t.tplName||''; $('f-tplname').placeholder=`${t.client||t.from} · ${tplSub(t)}`; syncTpl(); window.scrollTo(0,0);
+}
+function endTplEdit(){resetForm();loadDraftNew();popOverlay('tpl');syncTpl();window.scrollTo(0,0)}
+function saveTplEdit(f){
+  const tos=readStops().filter(x=>x.k==='to'), t=store.get(tplEditId), err=m=>{$('f-err').textContent=m};
+  if(!t||t.deleted){endTplEdit();return}
+  if(!f.from||!f.to||!f.amount)return err('상차지, 하차지, 하차지 1 운임을 입력해 주세요.');
+  if(!tos.length||tos.some(x=>!x.c||!x.m))return err('하차지를 두 곳 이상 적고, 곳마다 운임을 적어 주세요.');
+  const before={...t};
+  Object.assign(t,tplData(f,tos),{tplName:$('f-tplname').value.trim()}); saveTrip(t); endTplEdit();
+  toast('묶음을 고쳤어요 · 예전 운행은 그대로예요',()=>{Object.assign(t,before);saveTrip(t)});
+}
+function delTpl(id){const t=store.get(id);if(!t)return;removeTrip(t);syncTpl();
+  toast(`'${tplLabel(t)}' 묶음을 지웠어요 · 예전 운행은 그대로예요`,()=>{restoreTrip(t);syncTpl()})}
+function tplHtml(){
+  return '<button type="button" class="btn tpnew" data-tpnew>+ 새 묶음 만들기</button>'+(tplList().map(t=>
+    `<div class="tpit"><button type="button" class="tpuse" data-tpuse="${esc(t.id)}"><b>${esc(t.tplName||t.client||t.from)}</b><span>${esc(tplSub(t))}</span></button>`
+    +`<div class="tpbt"><button type="button" data-tpedit="${esc(t.id)}">${ic(P.edit)}고치기</button><button type="button" data-tpdel="${esc(t.id)}" aria-label="${esc(tplLabel(t))} 묶음 지우기">${ic(P.trash)}</button></div></div>`).join('')
+    ||'<p class="hint small">새 묶음을 저장하면 여기에 남아요.</p>');
+}
+// 왼쪽 빈 곳이 180 이상이면 세로 목록, 좁으면 맨 위 [묶음] 버튼 · 한쪽만으로 좁으면 앱을 오른쪽에 붙여 빈 곳을 왼쪽에 모음
+function syncTpl(){
+  const on=view==='add'&&formKind==='trip'&&editingId===null&&!tplEditId;
+  const z=({l:1.12,xl:1.25})[document.documentElement.getAttribute('data-text')]||1;
+  const blank=document.documentElement.clientWidth/z-560, side=on&&blank>=180, shift=side&&blank/2<180;
+  document.body.classList.toggle('tplshift',shift);
+  const el=$('tplside'); el.hidden=!side; $('f-tplbtn').hidden=!on||side;
+  if(side){const area=shift?blank:blank/2, w=Math.min(260,area-8); el.style.width=w+'px'; el.style.left=(area-w)+'px'; el.innerHTML=tplHtml()}
+  if(!$('tplsheet').hidden)$('tp-list').innerHTML=tplHtml();
+}
+addEventListener('resize',syncTpl);
+function closeTplSheet(){$('tplsheet').hidden=true;popOverlay('tplsheet')}
+$('f-tplbtn').onclick=()=>{document.activeElement&&document.activeElement.blur();$('tplsheet').hidden=false;pushOverlay({tplsheet:true});syncTpl()};
+$('tp-close').onclick=closeTplSheet;
+[$('tplside'),$('tplsheet')].forEach(box=>box.addEventListener('click',e=>{
+  const sheet=box.id==='tplsheet';
+  if(e.target===box&&sheet){closeTplSheet();return}
+  const q=a=>e.target.closest(a), ed=q('[data-tpedit]'), del=q('[data-tpdel]'), use=q('[data-tpuse]');
+  if(del){delTpl(del.dataset.tpdel);return}
+  if(ed){if(sheet)box.hidden=true;startTplEdit(ed.dataset.tpedit,sheet);return}
+  if(q('[data-tpnew]')){if(sheet)closeTplSheet();newTpl();return}
+  if(use){if(sheet)closeTplSheet();useTpl(use.dataset.tpuse)}
+}));
 
 // 또 등록: 이 운행 그대로(화주·담당자·상차지·하차지·운임·메모) 새 등록 화면에 채움
 // 상차일은 오늘, 하차일은 원래처럼 며칠 뒤 · 입금 · 계산서 · 상차/하차 완료는 비워 둠
@@ -2612,10 +2701,12 @@ function againTrip(t){
   if(prev&&prev.v)toast('적던 내용 대신 이 운행으로 채웠어요',()=>{if(view!=='add')navTab('add');resetForm();fillSnap(prev);saveDraft();showDraftNote('적던 내용을 다시 불러왔어요.',true)});
 }
 $('f-cancel').onclick=()=>{
+  if(tplEditId){endTplEdit();return}
   if(costEditId!==null){const id=costEditId;resetCost();view=backView;costOpen=id;popOverlay('cedit');render();window.scrollTo(0,0);return}
   const id=editingId;if(formKind==='sub')formKind='trip';resetForm();view=backView;openId=id;popOverlay('edit');render();window.scrollTo(0,0)};
 $('f').addEventListener('submit',e=>{
   e.preventDefault();
+  if(tplEditId){saveTplEdit(readForm());return}
   const f=readForm(), miss=formMissing(f), date=f.date;
   if(miss.length){$('f-err').textContent=`${miss.join(', ')}을(를) 입력해 주세요.`;return}
   if(f.toDate&&f.toDate<f.date){$('f-err').textContent='하차일이 상차일보다 빨라요. 날짜를 확인해 주세요.';return}
@@ -2648,7 +2739,7 @@ $('f').addEventListener('submit',e=>{
     return;
   }
   const t={id:newId(),createdAt:Date.now(),updatedAt:0,deleted:false,...f,paid:formJob!=='sub'&&$('f-paidnow').checked?date:null,tax:formJob!=='sub'&&$('f-taxnow').checked?todayIso:'',subTax:formJob==='sub'&&$('f-taxnow').checked?todayIso:''};
-  saveTrip(t);
+  saveTrip(t); touchTpl(formTplUse);
   calY=parseD(date).getFullYear();calM=parseD(date).getMonth();calSel=date;calFilter='all';
   ls.set(draftKey(),''); if(formKind==='sub')formKind='trip'; resetForm(); goCal(); // 맡긴 일을 저장하면 다음 등록은 운행부터
   toast(`${f.sub?`${f.sub}에게 맡긴 일 `:''}${cities(f,'from')}→${cities(f,'to')} 저장했어요`,()=>removeTrip(t));
