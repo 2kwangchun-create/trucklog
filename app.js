@@ -2351,7 +2351,7 @@ function setMode(){
   const tm=!!tplEditId;
   if(tm){$('f-title').textContent='묶음 고치기';$('f-submit').textContent='묶음 저장';$('f-draft').hidden=true}
   $('f-cancel').hidden=!ed&&!tm; $('f-cancel').textContent=tm?'취소':'수정 취소';
-  $('f').classList.toggle('tplmode',tm); $('f-tplnamebox').hidden=!tm; $('f-req').hidden=tm;
+  $('f').classList.toggle('tplmode',tm); paintTplName(); $('f-req').hidden=tm;
   $('f-kind').hidden=tm||editingId!==null||costEditId!==null;
   $('f').hidden=cost; $('cf').hidden=!cost;
   if(cost)$('f-draft').hidden=true;
@@ -2403,6 +2403,7 @@ $('cf').addEventListener('submit',e=>{
 // ---------- 업데이트 내용 (설정 맨 아래) ----------
 // 새 버전을 올릴 때 맨 위에 한 줄씩 추가 (v는 sw.js VERSION과 같게)
 const CHANGES=[
+  {v:'1.22.0',d:'12/25',items:['묶음 목록: 등록 화면 왼쪽(좁으면 맨 위 [묶음] 버튼)의 [+ 새 묶음 만들기]로 저장해 두고, 누르면 날짜만 오늘로 채워요','묶음 이름을 직접 붙이고 [이름 · 고치기]에서 바꿀 수 있어요']},
   {v:'1.21.0',d:'12/25',items:['묶음 운행: 한 번 싣고 여러 곳에 내릴 때, 등록에서 [하차지 추가] 후 곳마다 운임을 적으면 곳마다 따로 돈을 받아요','목록엔 한 줄 (1/3곳 입금) · 누르면 곳마다 하차 완료 · 받았어요 · 문자 · 다 받으면 입금완료','정산 문자 금액에서 맡긴 일로 깎은 돈도 빼고 적어요','받은 돈 표시를 끄면 남은 돈이 제대로 돌아와요 · 금액을 비우면 저장되지 않아요']},
   {v:'1.20.1',d:'12/6',items:['거래처 삭제: 거래처 목록 줄마다 휴지통 · 한 번 누르면 바로 지우고 [되돌리기]로 되살림 (운행 기록 · 장부는 그대로)']},
   {v:'1.20.0',d:'11/28',items:['고소장 만들기: 맨 위 육하원칙(누가 · 언제 · 어디서 · 어떻게 · 무엇을)만 적으면 고소취지 · 범죄사실 · 고소이유를 자동으로 써요','죄명은 버튼으로 고르기 (사기 · 횡령 · 폭행 · 모욕 · 명예훼손 · 협박) · 들어갈 문장을 바로 보여 줘요','관련사건은 "없음", 제출일은 오늘로 미리 넣어 둬요']},
@@ -2477,14 +2478,14 @@ function syncMore(){if($('f-fee').value.trim())$('f-more').open=true}
 // draftNew: 새로 적던 것 (저장하거나 [새로 쓰기]를 누를 때까지) · draftEdit: 고치던 것 (수정 저장·취소하면 지움)
 const F_IDS=['f-oclient','f-oamt','f-date','f-todate','f-client','f-clientname','f-clientphone','f-from','f-fromaddr','f-fromname','f-fromphone','f-to','f-toaddr','f-toname','f-tophone','f-amt','f-fee','f-memo'];
 const readDraft=k=>{try{return JSON.parse(ls.get(k)||'null')}catch(_){return null}};
-function formSnap(){const v={};F_IDS.forEach(id=>v[id]=$(id).value);return {v,job:formJob,xp:xpData(true),stops:readStops(true),src:srcValue(),pt:formPt,paid:$('f-paidnow').checked,tax:$('f-taxnow').checked,more:$('f-more').open,tpl:formTpl,use:formTplUse}}
+function formSnap(){const v={};F_IDS.forEach(id=>v[id]=$(id).value);return {v,job:formJob,xp:xpData(true),stops:readStops(true),src:srcValue(),pt:formPt,paid:$('f-paidnow').checked,tax:$('f-taxnow').checked,more:$('f-more').open,tpl:formTpl,use:formTplUse,name:$('f-tplname').value}}
 function saveDraft(){
   if(view!=='add'||formKind==='cost'||tplEditId)return;
   if(editingId!==null){ls.set('draftEdit',JSON.stringify({id:editingId,back:backView,orig:editOrig,...formSnap()}));return}
-  const s=formSnap(), blank=F_IDS.every(id=>id==='f-date'||!s.v[id].trim())&&!readStops().length&&!xpHas(s.xp)&&s.pt==='인수증'&&!s.paid&&!s.tax&&!s.src;
+  const s=formSnap(), blank=F_IDS.every(id=>id==='f-date'||!s.v[id].trim())&&!readStops().length&&!xpHas(s.xp)&&s.pt==='인수증'&&!s.paid&&!s.tax&&!s.src&&!s.name.trim();
   ls.set(draftKey(),blank?'':JSON.stringify(s));
 }
-function fillSnap(s){formTpl=!!s.tpl;formTplUse=s.use||'';F_IDS.forEach(id=>{if(typeof s.v[id]==='string')$(id).value=s.v[id]});setJob(formKind==='sub'?'sub':'own');if($('f-oclient').value||$('f-oamt').value)$('f-orig').open=true;renderStops(s.stops||[]);setXp(s.xp);setPt(s.pt||'인수증');setSrc(s.src||'');$('f-paidnow').checked=!!s.paid;$('f-taxnow').checked=!!s.tax;$('f-more').open=!!s.more;syncMore();paintTod();renderPlaces('from');renderPlaces('to');renderCPast()}
+function fillSnap(s){formTpl=!!s.tpl;formTplUse=s.use||'';$('f-tplname').value=s.name||'';paintTplName();F_IDS.forEach(id=>{if(typeof s.v[id]==='string')$(id).value=s.v[id]});setJob(formKind==='sub'?'sub':'own');if($('f-oclient').value||$('f-oamt').value)$('f-orig').open=true;renderStops(s.stops||[]);setXp(s.xp);setPt(s.pt||'인수증');setSrc(s.src||'');$('f-paidnow').checked=!!s.paid;$('f-taxnow').checked=!!s.tax;$('f-more').open=!!s.more;syncMore();paintTod();renderPlaces('from');renderPlaces('to');renderCPast()}
 function showDraftNote(msg,canDiscard){$('f-draftmsg').textContent=msg;$('f-discard').hidden=!canDiscard;$('f-draft').hidden=!msg||formKind==='cost'}
 function loadDraftNew(){const s=readDraft(draftKey());if(s&&s.v){fillSnap(s);showDraftNote('적던 내용을 불러왔어요.',true)}}
 // 고친 게 있는지 비교할 때 쓰는 값 (더보기 펼침 여부는 빼고)
@@ -2615,9 +2616,13 @@ const tplKey=t=>[t.client,t.from,...stopsOf(t).filter(x=>x.k==='from').map(x=>x.
 function tplData(f,tos){const d={};['client','clientName','clientPhone','src','from','fromAddr','fromName','fromPhone','to','toAddr','toName','toPhone','payType','stops','extra'].forEach(k=>d[k]=f[k]||'');
   d.stops=JSON.stringify(parseJ(f.stops,[]).filter(x=>x.k==='from')); d.amount=f.amount; d.fee=f.fee;
   d.drops=JSON.stringify(tos.map(({c,a,n,p,m})=>({c,a,n,p,m}))); return d}
+// 이름 칸: 새 묶음을 만들 때 · 저장한 묶음을 고칠 때
+function paintTplName(){$('f-tplnamebox').hidden=!(tplEditId||formTpl)}
 function addTpl(f,tos){
-  const t=normalize({...tplData(f,tos),id:newId(),createdAt:Date.now(),kind:'grptpl',date:todayIso,usedAt:new Date().toISOString()});
-  if(tplList().some(x=>tplKey(x)===tplKey(t)))return null;
+  const name=$('f-tplname').value.trim();
+  const t=normalize({...tplData(f,tos),id:newId(),createdAt:Date.now(),kind:'grptpl',tplName:name,date:todayIso,usedAt:new Date().toISOString()});
+  const same=tplList().find(x=>tplKey(x)===tplKey(t)); // 이미 있으면 또 만들지 않고, 적은 이름만 붙임
+  if(same){if(name){same.tplName=name;saveTrip(same)}return null}
   saveTrip(t); return t;
 }
 function touchTpl(id){const t=id&&store.get(id);if(t&&!t.deleted){t.usedAt=new Date().toISOString();saveTrip(t)}}
@@ -2634,7 +2639,7 @@ function replaceForm(fill,note){
   resetForm(); fill(); saveDraft(); showDraftNote(note,true); syncTpl(); window.scrollTo(0,0);
   if(prev&&prev.v)toast('적던 내용 대신 묶음을 열었어요',()=>{if(view!=='add')navTab('add');resetForm();fillSnap(prev);saveDraft();showDraftNote('적던 내용을 다시 불러왔어요.',true)});
 }
-const newTpl=()=>replaceForm(()=>{formTpl=true;renderStops([{k:'to'}])},'새 묶음이에요. 곳마다 운임을 적고 저장하면 묶음 목록에 남아요.');
+const newTpl=()=>replaceForm(()=>{formTpl=true;paintTplName();$('f-tplname').placeholder='예: 대한 남부 3곳';renderStops([{k:'to'}])},'새 묶음이에요. 곳마다 운임을 적고 저장하면 묶음 목록에 남아요.');
 function useTpl(id){const t=store.get(id);if(!t)return;
   replaceForm(()=>{fillTpl(t);formTplUse=t.id},`'${tplLabel(t)}' 묶음을 채웠어요. 운임을 확인하고 메모를 적어 저장하세요.`)}
 function startTplEdit(id,fromSheet){
@@ -2658,7 +2663,7 @@ function delTpl(id){const t=store.get(id);if(!t)return;removeTrip(t);syncTpl();
 function tplHtml(){
   return '<button type="button" class="btn tpnew" data-tpnew>+ 새 묶음 만들기</button>'+(tplList().map(t=>
     `<div class="tpit"><button type="button" class="tpuse" data-tpuse="${esc(t.id)}"><b>${esc(t.tplName||t.client||t.from)}</b><span>${esc(tplSub(t))}</span></button>`
-    +`<div class="tpbt"><button type="button" data-tpedit="${esc(t.id)}">${ic(P.edit)}고치기</button><button type="button" data-tpdel="${esc(t.id)}" aria-label="${esc(tplLabel(t))} 묶음 지우기">${ic(P.trash)}</button></div></div>`).join('')
+    +`<div class="tpbt"><button type="button" data-tpedit="${esc(t.id)}">${ic(P.edit)}이름 · 고치기</button><button type="button" data-tpdel="${esc(t.id)}" aria-label="${esc(tplLabel(t))} 묶음 지우기">${ic(P.trash)}</button></div></div>`).join('')
     ||'<p class="hint small">새 묶음을 저장하면 여기에 남아요.</p>');
 }
 // 왼쪽 빈 곳이 180 이상이면 세로 목록, 좁으면 맨 위 [묶음] 버튼 · 한쪽만으로 좁으면 앱을 오른쪽에 붙여 빈 곳을 왼쪽에 모음
