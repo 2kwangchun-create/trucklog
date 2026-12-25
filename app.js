@@ -1447,7 +1447,7 @@ const Snap={
   el:$('snapfab'), timer:null, drag:false, moved:false, sx:0, sy:0, ox:0, oy:0,
   init(){
     const e=this.el;
-    try{const p=JSON.parse(ls.get('snapPos')||'null');if(p)this.place(p.x*innerWidth,p.y*innerHeight)}catch(_){}
+    this.home();
     e.addEventListener('pointerdown',ev=>{this.sx=ev.clientX;this.sy=ev.clientY;const r=e.getBoundingClientRect();this.ox=ev.clientX-r.left;this.oy=ev.clientY-r.top;this.moved=false;
       clearTimeout(this.timer);this.timer=setTimeout(()=>{this.drag=true;e.classList.add('drag');try{navigator.vibrate&&navigator.vibrate(25)}catch(_){}},500);
       try{e.setPointerCapture(ev.pointerId)}catch(_){}});
@@ -1459,8 +1459,10 @@ const Snap={
     e.addEventListener('pointerup',end);e.addEventListener('pointercancel',end);
     e.addEventListener('contextmenu',ev=>ev.preventDefault());
     e.addEventListener('click',ev=>{ev.stopPropagation();if(this.justDragged||this.moved)return;this.shoot()});
-    addEventListener('resize',()=>{const r=e.getBoundingClientRect();this.place(r.left,r.top)});
+    addEventListener('resize',()=>this.home());
   },
+  // 기억해 둔 자리로 (없으면 CSS 기본 자리) · 창이 떠서 숨어 있을 때 폭이 바뀌어도 튀지 않게 화면 위치를 재지 않음
+  home(){try{const p=JSON.parse(ls.get('snapPos')||'null');if(p)this.place(p.x*innerWidth,p.y*innerHeight)}catch(_){}},
   place(x,y){const e=this.el,s=e.offsetWidth||46;x=Math.max(6,Math.min(innerWidth-s-6,x));y=Math.max(6,Math.min(innerHeight-s-6,y));
     e.style.left=x+'px';e.style.top=y+'px';e.style.right='auto';e.style.bottom='auto'},
   async shoot(){
@@ -2002,7 +2004,6 @@ let pendingTab=null, exitTimer=null;
 const curLvl=()=>(history.state&&history.state.lvl)||0;
 function closeOverlays(){if(tplEditId)resetForm();if(editingId!==null)leaveEdit();if(costEditId!==null)resetCost();uPanel=false}
 function navTab(v){
-  tplOpen=false;
   if(selMode)exitSelect();
   const lvl=curLvl();
   closeOverlays(); if(v==='add'){resetForm();loadDraftNew()} if(v==='unpaid')uLate=null;
@@ -2404,6 +2405,7 @@ $('cf').addEventListener('submit',e=>{
 // ---------- 업데이트 내용 (설정 맨 아래) ----------
 // 새 버전을 올릴 때 맨 위에 한 줄씩 추가 (v는 sw.js VERSION과 같게)
 const CHANGES=[
+  {v:'1.22.1',d:'12/25',items:['묶음 목록 새 디자인: 맨 위 [묶음]을 눌렀을 때만 창이 나와요 (넓은 화면은 왼쪽, 좁은 화면은 아래)','묶음마다 상차지 → 하차지와 합계를 보여 주고 [이걸로 등록] · [고치기] · 휴지통 버튼을 크게']},
   {v:'1.22.0',d:'12/25',items:['묶음 목록: 등록 화면 왼쪽(좁으면 맨 위 [묶음] 버튼)의 [+ 새 묶음 만들기]로 저장해 두고, 누르면 날짜만 오늘로 채워요','묶음 이름을 직접 붙이고 [이름 · 고치기]에서 바꿀 수 있어요']},
   {v:'1.21.0',d:'12/25',items:['묶음 운행: 한 번 싣고 여러 곳에 내릴 때, 등록에서 [하차지 추가] 후 곳마다 운임을 적으면 곳마다 따로 돈을 받아요','목록엔 한 줄 (1/3곳 입금) · 누르면 곳마다 하차 완료 · 받았어요 · 문자 · 다 받으면 입금완료','정산 문자 금액에서 맡긴 일로 깎은 돈도 빼고 적어요','받은 돈 표시를 끄면 남은 돈이 제대로 돌아와요 · 금액을 비우면 저장되지 않아요']},
   {v:'1.20.1',d:'12/6',items:['거래처 삭제: 거래처 목록 줄마다 휴지통 · 한 번 누르면 바로 지우고 [되돌리기]로 되살림 (운행 기록 · 장부는 그대로)']},
@@ -2607,7 +2609,6 @@ function saveGroup(f,tos,cur,old){
 }
 
 // 묶음 목록 (kind 'grptpl'): [새 묶음 만들기]로 저장한 묶음이 남고, 누르면 날짜만 오늘로 채움 · 운행 · 통계 · 엑셀에는 안 나옴
-var tplOpen=false; // [묶음] 버튼을 눌렀을 때만 왼쪽 목록이 뜸
 var formTpl=false, formTplUse='', tplEditId=null;
 const tplList=()=>[...store.values()].filter(t=>t.kind==='grptpl'&&!t.deleted).sort((a,b)=>String(b.usedAt).localeCompare(String(a.usedAt))||b.createdAt-a.createdAt);
 const tplDrops=t=>parseJ(t.drops,[]);
@@ -2619,7 +2620,7 @@ function tplData(f,tos){const d={};['client','clientName','clientPhone','src','f
   d.stops=JSON.stringify(parseJ(f.stops,[]).filter(x=>x.k==='from')); d.amount=f.amount; d.fee=f.fee;
   d.drops=JSON.stringify(tos.map(({c,a,n,p,m})=>({c,a,n,p,m}))); return d}
 // 이름 칸: 새 묶음을 만들 때 · 저장한 묶음을 고칠 때
-function paintTplName(){$('f-tplnamebox').hidden=!(tplEditId||formTpl)}
+function paintTplName(){$('f-tplnamebox').hidden=!(tplEditId||formTpl);if(formTpl&&!tplEditId&&formKind==='trip')$('f-title').textContent='새 묶음 등록'}
 function addTpl(f,tos){
   const name=$('f-tplname').value.trim();
   const t=normalize({...tplData(f,tos),id:newId(),createdAt:Date.now(),kind:'grptpl',tplName:name,date:todayIso,usedAt:new Date().toISOString()});
@@ -2638,15 +2639,15 @@ function fillTpl(t){
 // 적던 내용이 있었으면 알림의 [되돌리기]로 다시 불러옴
 function replaceForm(fill,note){
   const prev=readDraft('draftNew');
-  tplOpen=false; resetForm(); fill(); saveDraft(); showDraftNote(note,true); syncTpl(); window.scrollTo(0,0);
+  resetForm(); fill(); saveDraft(); showDraftNote(note,true); syncTpl(); window.scrollTo(0,0);
   if(prev&&prev.v)toast('적던 내용 대신 묶음을 열었어요',()=>{if(view!=='add')navTab('add');resetForm();fillSnap(prev);saveDraft();showDraftNote('적던 내용을 다시 불러왔어요.',true)});
 }
-const newTpl=()=>replaceForm(()=>{formTpl=true;paintTplName();$('f-tplname').placeholder='예: 대한 남부 3곳';renderStops([{k:'to'}])},'새 묶음이에요. 곳마다 운임을 적고 저장하면 묶음 목록에 남아요.');
+const newTpl=()=>replaceForm(()=>{formTpl=true;paintTplName();$('f-tplname').placeholder='예: 대한 남부 3곳';renderStops([{k:'to'}])},'저장하면 오늘 운행으로 등록되고, 묶음 목록에도 남아요.');
 function useTpl(id){const t=store.get(id);if(!t)return;
-  replaceForm(()=>{fillTpl(t);formTplUse=t.id},`'${tplLabel(t)}' 묶음을 채웠어요. 운임을 확인하고 메모를 적어 저장하세요.`)}
+  replaceForm(()=>{fillTpl(t);formTplUse=t.id},`'${tplLabel(t)}' 묶음을 채웠어요. 운임과 메모를 확인하고 저장하세요.`)}
 function startTplEdit(id,fromSheet){
   const t=store.get(id);if(!t)return;
-  tplOpen=false; saveDraft(); resetForm(); tplEditId=id;
+  saveDraft(); resetForm(); tplEditId=id;
   if(fromSheet)history.replaceState({...history.state,tplsheet:false,tpl:true},''); else pushOverlay({tpl:true});
   setMode(); fillTpl(t); $('f-tplname').value=t.tplName||''; $('f-tplname').placeholder=`${t.client||t.from} · ${tplSub(t)}`; syncTpl(); window.scrollTo(0,0);
 }
@@ -2662,39 +2663,31 @@ function saveTplEdit(f){
 }
 function delTpl(id){const t=store.get(id);if(!t)return;removeTrip(t);syncTpl();
   toast(`'${tplLabel(t)}' 묶음을 지웠어요 · 예전 운행은 그대로예요`,()=>{restoreTrip(t);syncTpl()})}
+// 한 묶음: 이름 · 상차지 → 하차지들 · 합계 · [이걸로 등록] [고치기] [휴지통]
 function tplHtml(){
-  return '<button type="button" class="btn tpnew" data-tpnew>+ 새 묶음 만들기</button>'+(tplList().map(t=>
-    `<div class="tpit"><button type="button" class="tpuse" data-tpuse="${esc(t.id)}"><b>${esc(t.tplName||t.client||t.from)}</b><span>${esc(tplSub(t))}</span></button>`
-    +`<div class="tpbt"><button type="button" data-tpedit="${esc(t.id)}">${ic(P.edit)}이름 · 고치기</button><button type="button" data-tpdel="${esc(t.id)}" aria-label="${esc(tplLabel(t))} 묶음 지우기">${ic(P.trash)}</button></div></div>`).join('')
-    ||'<p class="hint small">새 묶음을 저장하면 여기에 남아요.</p>');
+  const L=tplList();
+  return `<button type="button" class="btn ${L.length?'ghost ':''}tpnew" data-tpnew>${ic('M12 5v14M5 12h14')}새 묶음 만들기</button>`+(L.map(t=>{
+    const from=[t.from,...stopsOf(t).filter(x=>x.k==='from').map(x=>x.c)].join(' · '), to=[t.to,...tplDrops(t).map(x=>x.c)], sum=tplDrops(t).reduce((n,x)=>n+(Number(x.m)||0),t.amount);
+    return `<div class="tpit"><button type="button" class="tpuse" data-tpuse="${esc(t.id)}"><b>${esc(t.tplName||t.client||t.from)}</b><span class="tprt">${esc(from)} → ${esc(to.join(' · '))}</span><span class="tpsum">${to.length}곳 합계 <strong>${comma(sum)}원</strong></span></button>`
+      +`<div class="tpbt"><button type="button" class="tpgo" data-tpuse="${esc(t.id)}">이걸로 등록</button><button type="button" data-tpedit="${esc(t.id)}">고치기</button><button type="button" class="tpdel" data-tpdel="${esc(t.id)}" aria-label="${esc(tplLabel(t))} 묶음 지우기">${ic(P.trash)}</button></div></div>`}).join('')
+    ||'<p class="tpnone">자주 가는 묶음을 한 번 만들어 두면,<br>다음부터는 눌러서 바로 등록할 수 있어요.</p>');
 }
-// 왼쪽 빈 곳이 180 이상이면 세로 목록, 좁으면 맨 위 [묶음] 버튼 · 한쪽만으로 좁으면 앱을 오른쪽에 붙여 빈 곳을 왼쪽에 모음
+// [묶음] 버튼 → 넓으면 왼쪽에서, 좁으면 아래에서 나오는 창 (모양은 index.html #tplsheet)
 function syncTpl(){
-  const on=view==='add'&&formKind==='trip'&&editingId===null&&!tplEditId;
-  if(!on)tplOpen=false;
-  const z=({l:1.12,xl:1.25})[document.documentElement.getAttribute('data-text')]||1;
-  const blank=document.documentElement.clientWidth/z-560, side=on&&blank>=180&&tplOpen, shift=side&&blank/2<180;
-  document.body.classList.toggle('tplshift',shift);
-  const el=$('tplside'); el.hidden=!side; $('f-tplbtn').hidden=!on; $('f-tplbtn').setAttribute('aria-pressed',side);
-  if(side){const area=shift?blank:blank/2, w=Math.min(260,area-8); el.style.width=w+'px'; el.style.left=(area-w)+'px'; el.innerHTML=tplHtml()}
+  $('f-tplbtn').hidden=!(view==='add'&&formKind==='trip'&&editingId===null&&!tplEditId);
   if(!$('tplsheet').hidden)$('tp-list').innerHTML=tplHtml();
 }
-addEventListener('resize',syncTpl);
 function closeTplSheet(){$('tplsheet').hidden=true;popOverlay('tplsheet')}
-$('f-tplbtn').onclick=()=>{document.activeElement&&document.activeElement.blur();
-  const z=({l:1.12,xl:1.25})[document.documentElement.getAttribute('data-text')]||1;
-  if(document.documentElement.clientWidth/z-560>=180){tplOpen=!tplOpen;syncTpl();return} // 넓으면 왼쪽에 열고 닫기
-  $('tplsheet').hidden=false;pushOverlay({tplsheet:true});syncTpl()};
+$('f-tplbtn').onclick=()=>{document.activeElement&&document.activeElement.blur();$('tplsheet').hidden=false;pushOverlay({tplsheet:true});syncTpl()};
 $('tp-close').onclick=closeTplSheet;
-[$('tplside'),$('tplsheet')].forEach(box=>box.addEventListener('click',e=>{
-  const sheet=box.id==='tplsheet';
-  if(e.target===box&&sheet){closeTplSheet();return}
+$('tplsheet').addEventListener('click',e=>{
+  if(e.target===$('tplsheet')){closeTplSheet();return}
   const q=a=>e.target.closest(a), ed=q('[data-tpedit]'), del=q('[data-tpdel]'), use=q('[data-tpuse]');
   if(del){delTpl(del.dataset.tpdel);return}
-  if(ed){if(sheet)box.hidden=true;startTplEdit(ed.dataset.tpedit,sheet);return}
-  if(q('[data-tpnew]')){if(sheet)closeTplSheet();newTpl();return}
-  if(use){if(sheet)closeTplSheet();useTpl(use.dataset.tpuse)}
-}));
+  if(ed){$('tplsheet').hidden=true;startTplEdit(ed.dataset.tpedit,true);return}
+  if(q('[data-tpnew]')){closeTplSheet();newTpl();return}
+  if(use){closeTplSheet();useTpl(use.dataset.tpuse)}
+});
 
 // 또 등록: 이 운행 그대로(화주·담당자·상차지·하차지·운임·메모) 새 등록 화면에 채움
 // 상차일은 오늘, 하차일은 원래처럼 며칠 뒤 · 입금 · 계산서 · 상차/하차 완료는 비워 둠

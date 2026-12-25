@@ -411,22 +411,35 @@ body.selecting .row .legs{display:none}
 .catgrid .subcat small{font-size:12px;font-weight:500;opacity:.85;margin-left:4px}
 /* 맡긴 일에선 상세주소 · 전에 갔던 곳(주소 채우기)은 안 씀 */
 #f.subjob .addrin,#f.subjob .places,#f.subjob .xstop .contact,#f.subjob .xamtbox,#f.subjob .gsum{display:none!important}
-/* 묶음 목록 */
-#tplside{position:fixed;top:84px;max-height:calc(100% - 190px);overflow-y:auto;display:flex;flex-direction:column;gap:8px;z-index:5}
-#tplside[hidden],#f-tplbtn[hidden],#f-tplnamebox[hidden]{display:none}
-.tplist{display:flex;flex-direction:column;gap:8px}
-.tpnew{font-size:15px;padding-left:6px;padding-right:6px}
-.tpit{flex:none;background:var(--surface);border:1px solid var(--line2);border-radius:12px;overflow:hidden}
-.tpuse{display:block;width:100%;background:none;border:0;color:var(--fg);text-align:left;padding:10px 10px 6px;font:inherit;overflow-wrap:anywhere}
-.tpuse b,.tpuse span{display:block}
-.tpuse span{font-size:14px;color:var(--muted)}
-.tpbt{display:flex;justify-content:space-between;border-top:1px solid var(--line)}
-.tpbt button{display:flex;align-items:center;gap:4px;background:none;border:0;color:var(--muted);font:inherit;font-size:13px;padding:8px 10px;min-height:40px}
-body.tplshift .app{margin-right:0}
-body.tplshift nav.tabs{justify-content:flex-end;padding-left:0;padding-right:0}
-body.tplshift nav.tabs .in{margin:0}
-#f.tplmode .field:has(#f-date),#f.tplmode .field:has(#f-memo),#f.tplmode #f-todmore,#f.tplmode #f-paidlbl,#f.tplmode .check:has(#f-taxnow),#f.tplmode #f-job{display:none}
-#f-tplbtn[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+/* 묶음 목록: 좁으면 아래에서, 넓으면(펼침 · 컴퓨터) 왼쪽에서 나옴 */
+#f-tplbtn[hidden],#f-tplnamebox[hidden]{display:none}
+#f-tplnamebox small{font-weight:400;color:var(--muted)}
+.form-top #f-req{margin-right:auto;align-self:center;padding-top:4px}
+#f-tplbtn{display:inline-flex;align-items:center;gap:6px;flex:none;color:var(--accent)}
+#f-tplbtn .ic{width:18px;height:18px}
+.tplist{display:flex;flex-direction:column;gap:10px}
+.tpnew{gap:6px}
+.btn.ghost.tpnew{color:var(--accent);border:1.5px dashed var(--accent);background:none}
+.tpnew .ic{width:20px;height:20px}
+.tpit{flex:none;background:var(--surface);border:1px solid var(--line2);border-radius:14px;overflow:hidden}
+.tpuse{display:flex;flex-direction:column;gap:3px;width:100%;background:none;border:0;color:var(--fg);text-align:left;padding:13px 14px 11px;font:inherit;overflow-wrap:anywhere;word-break:keep-all}
+.tpuse b{font-size:17px}
+.tprt{font-size:15px;color:var(--muted);line-height:1.4}
+.tpsum{font-size:14px;color:var(--muted)}
+.tpsum strong{color:var(--fg);font-size:16px;margin-left:2px}
+.tpbt{display:flex;gap:6px;padding:0 10px 10px}
+.tpbt button{min-height:46px;border-radius:11px;border:1px solid var(--line2);background:none;color:var(--fg);font:inherit;font-size:15px;font-weight:700;padding:6px 12px;white-space:nowrap;display:flex;align-items:center;justify-content:center}
+.tpbt .tpgo{flex:1;background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.tpbt .tpdel{width:46px;flex:none;padding:0;color:var(--muted);border-color:transparent}
+.tpnone{margin:6px 0 10px;text-align:center;font-size:15px;line-height:1.55;color:var(--muted)}
+@media (min-width:700px){
+  #tplsheet{align-items:stretch;justify-content:flex-start}
+  #tplsheet .sheet-in{width:330px;max-height:none;border-radius:0 22px 22px 0;padding-top:calc(16px + env(safe-area-inset-top,0px));margin-left:max(0px,calc(50% - 622px))}
+  #tplsheet .sheet-in::before{display:none}
+}
+@media (min-width:1244px){#tplsheet .sheet-in{border-radius:22px;margin-block:16px}}
+@media (min-width:700px) and (prefers-reduced-motion:no-preference){#tplsheet .sheet-in{animation:tpin .2s ease-out}@keyframes tpin{from{transform:translateX(-40px);opacity:0}}}
+#f.tplmode #f-cpast,#f.tplmode .field:has(#f-date),#f.tplmode .field:has(#f-memo),#f.tplmode #f-todmore,#f.tplmode #f-paidlbl,#f.tplmode .check:has(#f-taxnow),#f.tplmode #f-job{display:none}
 /* 묶음 운행 */
 .xamtbox[hidden]{display:none}
 .amtbox.xamtbox{min-height:50px;padding:0 14px;gap:8px;border:1px solid var(--line2)}
@@ -770,6 +783,8 @@ details.todmore>.todate{margin-top:8px}
 .toast button{background:transparent;border:0;color:var(--bg);font-weight:700;text-decoration:underline;pointer-events:auto;padding:4px 2px;flex:none;white-space:nowrap}
 .toast #toast-msg{flex:1;min-width:0;line-height:1.4}
 .toast{width:max-content;max-width:min(528px,calc(100% - 32px));z-index:50}
+/* 거래처 등록을 묻는 창이 떠 있으면 알림은 위로 (글과 버튼을 가리지 않게) */
+body:has(#pqsheet:not([hidden])) .toast{bottom:auto;top:calc(16px + env(safe-area-inset-top,0px))}
 .udrv .udi:first-of-type{border-top:0}
 .toast{pointer-events:none}
 /* 수정하다 나갔을 때 돌아갈지 묻는 창 (탭 바로 위에 고정) */
@@ -924,8 +939,8 @@ body.gated .updbar{visibility:hidden}
 .gbtn{width:100%;display:flex;align-items:center;justify-content:center;gap:12px;padding:15px 16px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--fg);font-size:18px;font-weight:700;margin-top:8px}
 .gbtn svg{width:24px;height:24px;flex:none}
 .gate-msg{margin:0;color:var(--late);font-size:15px;min-height:1em}
-.draftnote{margin:0;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-block:4px}
-.draftnote .linkbtn{padding:6px 0}
+.draftnote{margin:0;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-block:10px;line-height:1.45}
+.draftnote .linkbtn{padding:4px 0}
 .linkbtn{border:0;background:transparent;color:var(--muted);font-size:14px;text-decoration:underline;text-underline-offset:3px;padding:8px}
 body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
 
@@ -1144,7 +1159,7 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
 
   <!-- 입력 -->
   <section class="view" id="v-add" hidden>
-    <header class="top form-top"><h1 id="f-title">운행 등록</h1><button type="button" class="btn ghost small" id="f-tplbtn" hidden>묶음</button><span class="hint small" id="f-req">* 꼭 적을 것</span><button type="button" class="btn ghost small" id="f-cancel" hidden>수정 취소</button></header>
+    <header class="top form-top"><h1 id="f-title">운행 등록</h1><span class="hint small" id="f-req">* 꼭 적을 것</span><button type="button" class="btn ghost small" id="f-tplbtn" aria-haspopup="dialog" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4"/></svg>묶음</button><button type="button" class="btn ghost small" id="f-cancel" hidden>수정 취소</button></header>
     <div class="seg kind" id="f-kind" role="group" aria-label="무엇을 적을까요"><button type="button" data-fkind="trip" aria-pressed="true">운행</button><button type="button" data-fkind="cost" aria-pressed="false">지출</button></div>
     <p class="notice draftnote" id="f-draft" hidden><span id="f-draftmsg"></span><button type="button" class="linkbtn" id="f-discard">지우고 새로 쓰기</button></p>
     <form class="form" id="f" novalidate>
@@ -1277,7 +1292,7 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
     <div class="card" id="s-acts"></div>
     <div class="gt">업데이트 내용</div>
     <div class="card chgs" id="s-changes"></div>
-    <p class="ver">아빠장부 1.22.0</p>
+    <p class="ver">아빠장부 1.22.1</p>
   </section>
 </div>
 
@@ -1350,11 +1365,10 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
     <div class="btnrow"><button type="button" class="btn gvok" id="gv-ok">줬어요</button><button type="button" class="btn ghost" id="gv-no">취소</button></div>
   </div>
 </div>
-<!-- 묶음 목록: 화면이 넓으면 왼쪽 세로(tplside), 좁으면 아래에서 올라오는 창(tplsheet) -->
-<aside id="tplside" aria-label="묶음" hidden></aside>
+<!-- 묶음 목록: 화면이 넓으면 왼쪽에서, 좁으면 아래에서 나오는 창 -->
 <div class="sheet" id="tplsheet" role="dialog" aria-modal="true" aria-labelledby="tp-h" hidden>
   <div class="sheet-in">
-    <div class="sheethead"><h2 id="tp-h">묶음</h2><button type="button" class="ib" id="tp-close" aria-label="닫기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="sheethead"><h2 id="tp-h">묶음 목록</h2><button type="button" class="ib" id="tp-close" aria-label="닫기"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="tplist" id="tp-list"></div>
   </div>
 </div>
