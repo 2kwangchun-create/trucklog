@@ -2002,6 +2002,7 @@ let pendingTab=null, exitTimer=null;
 const curLvl=()=>(history.state&&history.state.lvl)||0;
 function closeOverlays(){if(tplEditId)resetForm();if(editingId!==null)leaveEdit();if(costEditId!==null)resetCost();uPanel=false}
 function navTab(v){
+  tplOpen=false;
   if(selMode)exitSelect();
   const lvl=curLvl();
   closeOverlays(); if(v==='add'){resetForm();loadDraftNew()} if(v==='unpaid')uLate=null;
@@ -2606,6 +2607,7 @@ function saveGroup(f,tos,cur,old){
 }
 
 // 묶음 목록 (kind 'grptpl'): [새 묶음 만들기]로 저장한 묶음이 남고, 누르면 날짜만 오늘로 채움 · 운행 · 통계 · 엑셀에는 안 나옴
+var tplOpen=false; // [묶음] 버튼을 눌렀을 때만 왼쪽 목록이 뜸
 var formTpl=false, formTplUse='', tplEditId=null;
 const tplList=()=>[...store.values()].filter(t=>t.kind==='grptpl'&&!t.deleted).sort((a,b)=>String(b.usedAt).localeCompare(String(a.usedAt))||b.createdAt-a.createdAt);
 const tplDrops=t=>parseJ(t.drops,[]);
@@ -2636,7 +2638,7 @@ function fillTpl(t){
 // 적던 내용이 있었으면 알림의 [되돌리기]로 다시 불러옴
 function replaceForm(fill,note){
   const prev=readDraft('draftNew');
-  resetForm(); fill(); saveDraft(); showDraftNote(note,true); syncTpl(); window.scrollTo(0,0);
+  tplOpen=false; resetForm(); fill(); saveDraft(); showDraftNote(note,true); syncTpl(); window.scrollTo(0,0);
   if(prev&&prev.v)toast('적던 내용 대신 묶음을 열었어요',()=>{if(view!=='add')navTab('add');resetForm();fillSnap(prev);saveDraft();showDraftNote('적던 내용을 다시 불러왔어요.',true)});
 }
 const newTpl=()=>replaceForm(()=>{formTpl=true;paintTplName();$('f-tplname').placeholder='예: 대한 남부 3곳';renderStops([{k:'to'}])},'새 묶음이에요. 곳마다 운임을 적고 저장하면 묶음 목록에 남아요.');
@@ -2644,7 +2646,7 @@ function useTpl(id){const t=store.get(id);if(!t)return;
   replaceForm(()=>{fillTpl(t);formTplUse=t.id},`'${tplLabel(t)}' 묶음을 채웠어요. 운임을 확인하고 메모를 적어 저장하세요.`)}
 function startTplEdit(id,fromSheet){
   const t=store.get(id);if(!t)return;
-  saveDraft(); resetForm(); tplEditId=id;
+  tplOpen=false; saveDraft(); resetForm(); tplEditId=id;
   if(fromSheet)history.replaceState({...history.state,tplsheet:false,tpl:true},''); else pushOverlay({tpl:true});
   setMode(); fillTpl(t); $('f-tplname').value=t.tplName||''; $('f-tplname').placeholder=`${t.client||t.from} · ${tplSub(t)}`; syncTpl(); window.scrollTo(0,0);
 }
@@ -2669,16 +2671,20 @@ function tplHtml(){
 // 왼쪽 빈 곳이 180 이상이면 세로 목록, 좁으면 맨 위 [묶음] 버튼 · 한쪽만으로 좁으면 앱을 오른쪽에 붙여 빈 곳을 왼쪽에 모음
 function syncTpl(){
   const on=view==='add'&&formKind==='trip'&&editingId===null&&!tplEditId;
+  if(!on)tplOpen=false;
   const z=({l:1.12,xl:1.25})[document.documentElement.getAttribute('data-text')]||1;
-  const blank=document.documentElement.clientWidth/z-560, side=on&&blank>=180, shift=side&&blank/2<180;
+  const blank=document.documentElement.clientWidth/z-560, side=on&&blank>=180&&tplOpen, shift=side&&blank/2<180;
   document.body.classList.toggle('tplshift',shift);
-  const el=$('tplside'); el.hidden=!side; $('f-tplbtn').hidden=!on||side;
+  const el=$('tplside'); el.hidden=!side; $('f-tplbtn').hidden=!on; $('f-tplbtn').setAttribute('aria-pressed',side);
   if(side){const area=shift?blank:blank/2, w=Math.min(260,area-8); el.style.width=w+'px'; el.style.left=(area-w)+'px'; el.innerHTML=tplHtml()}
   if(!$('tplsheet').hidden)$('tp-list').innerHTML=tplHtml();
 }
 addEventListener('resize',syncTpl);
 function closeTplSheet(){$('tplsheet').hidden=true;popOverlay('tplsheet')}
-$('f-tplbtn').onclick=()=>{document.activeElement&&document.activeElement.blur();$('tplsheet').hidden=false;pushOverlay({tplsheet:true});syncTpl()};
+$('f-tplbtn').onclick=()=>{document.activeElement&&document.activeElement.blur();
+  const z=({l:1.12,xl:1.25})[document.documentElement.getAttribute('data-text')]||1;
+  if(document.documentElement.clientWidth/z-560>=180){tplOpen=!tplOpen;syncTpl();return} // 넓으면 왼쪽에 열고 닫기
+  $('tplsheet').hidden=false;pushOverlay({tplsheet:true});syncTpl()};
 $('tp-close').onclick=closeTplSheet;
 [$('tplside'),$('tplsheet')].forEach(box=>box.addEventListener('click',e=>{
   const sheet=box.id==='tplsheet';
