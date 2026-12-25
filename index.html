@@ -413,26 +413,47 @@ body.selecting .row .legs{display:none}
 #f.subjob .addrin,#f.subjob .places,#f.subjob .xstop .contact,#f.subjob .xamtbox,#f.subjob .gsum{display:none!important}
 /* 묶음 운행 */
 .xamtbox[hidden]{display:none}
-.gsum{display:flex;flex-direction:column;align-items:flex-end;gap:2px;padding:6px 2px}
-.gsum b{font-size:30px;font-weight:800;color:var(--accent)}
+.amtbox.xamtbox{min-height:50px;padding:0 14px;gap:8px;border:1px solid var(--line2)}
+.amtbox.xamtbox:focus-within{border:2px solid var(--accent);padding:0 13px}
+.amtbox.xamtbox input[inputmode]{min-height:46px;font-size:20px;text-align:right}
+.amtbox.xamtbox input::placeholder{font-size:15px;font-weight:500}
+.amtbox.xamtbox span{font-size:15px}
+.xamtbox .xl{color:var(--fg);font-weight:700}
+.gsum{display:flex;flex-direction:row-reverse;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;padding:2px}
+.gsum b{font-size:28px;font-weight:800;color:var(--accent);letter-spacing:-.5px}
 .gsum small{font-size:14px;color:var(--muted)}
 #f .gsum:not([hidden]) ~ .amtbox,#f .gsum:not([hidden]) ~ .quick{display:none}
 .gsum[hidden]{display:none}
-.gstate{grid-column:1/-1;font-size:15px}
-.gcnt{font-weight:700;color:var(--late)}
+.gstate{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:14px}
+.gbar{display:flex;gap:3px;flex:0 1 120px}
+.gbar i{flex:1;height:8px;border-radius:4px;background:var(--line2)}
+.gbar i.on{background:var(--paid)}
+.gcnt{font-weight:700}
 .chip.gdone{font-size:14px;font-weight:800}
-.gdrops{display:flex;flex-direction:column;gap:10px}
-.gdrop{border:1px solid var(--line2);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
-.gdrop.paid{border-color:var(--line);opacity:.92}
-.ghd{display:flex;align-items:baseline;gap:8px;font-size:17px}
-.ghd b{flex:1;min-width:0}
-.gno{font-weight:800;color:var(--accent)}
+.prog.one{grid-template-columns:1fr}
+.gsech{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:2px 2px 8px;font-size:15px}
+.gsech span{color:var(--muted);font-weight:600}
+.gdrops{display:flex;flex-direction:column;gap:8px;padding-bottom:12px}
+.gdrop{border:1px solid var(--line2);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+/* 하차 · 입금이 다 끝난 곳: 짧고 차분하게 */
+.gdrop.end{background:var(--bg);border-color:transparent;padding:10px 12px;gap:4px}
+.ghd{display:flex;align-items:center;gap:8px;font-size:17px}
+.ghd b{flex:1;min-width:0;overflow-wrap:anywhere}
+.gno{width:24px;height:24px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;border:2px solid var(--accent);color:var(--accent)}
+.gno.on{background:var(--accent);color:var(--accent-fg)}
+.gno .ic{width:14px;height:14px;stroke-width:3}
 .gamt{font-weight:800}
+.gaddr{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:15px}
+.gaddr .addr,.gaddr .na{flex:1;min-width:0;overflow-wrap:anywhere}
+.gaddr .navbtn{flex:none}
 .gchips{display:flex;flex-wrap:wrap;gap:6px}
-.gbtns{display:flex;gap:8px;flex-wrap:wrap}
-.gbtns .btn{flex:1 1 90px;min-height:44px;padding-left:8px;padding-right:8px}
-.gunl.done{color:var(--paid)}
-.gunl small{font-weight:600}
+.gbtns{display:flex;gap:6px}
+.gbtns .btn{flex:1 1 auto;min-height:46px;padding:6px 8px;font-size:15px;white-space:nowrap;gap:4px}
+.gbtns .btn .ic{width:16px;height:16px}
+.gbtns .gsms{flex:0 1 auto;padding:6px 14px}
+.btn.ghost.gunl.next{box-shadow:inset 0 0 0 2px var(--accent);color:var(--accent)}
+.gback{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0 10px;margin:-4px 0 -6px}
+html[data-text] .gbtns{flex-wrap:wrap}
 .gdel{display:flex;flex-direction:column;gap:8px}
 .gdel .btn{min-height:44px}
 .clrecent .tap{cursor:pointer}
@@ -765,7 +786,7 @@ input[type=tel]{width:100%;min-height:50px;padding:12px 14px;border:1px solid va
 /* 상차지 · 하차지 여러 곳 */
 .xstops{display:flex;flex-direction:column;gap:8px}
 .xstops:empty{display:none}
-.xstop{display:flex;flex-direction:column;gap:6px;padding-top:10px;border-top:1px dashed var(--line)}
+.xstop{display:flex;flex-direction:column;gap:6px;padding-top:12px;margin-top:4px;border-top:1px solid var(--line2)}
 .xstop .xh{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:15px}
 .xstop .xh b{display:inline-flex;align-items:center;gap:6px}
 .xstop .xdel{border:0;background:none;color:var(--late);font:inherit;font-size:14px;font-weight:700;padding:6px 2px;cursor:pointer}
@@ -1128,10 +1149,10 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
         <div class="contact"><input type="text" id="f-fromname" placeholder="상차 담당자" aria-label="상차지 담당자 이름"><input type="tel" id="f-fromphone" class="phone" inputmode="tel" placeholder="상차지 연락처" aria-label="상차지 연락처"></div><div class="xpbox phx" id="f-xp-from"></div><button type="button" class="addphone phx" data-addphone="from">+ 연락처 추가</button>
         <div class="xstops" id="f-xfrom"></div><button type="button" class="addstop" data-addstop="from"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>상차지 추가</button></div>
       <div class="flow" aria-hidden="true"><span><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></span></div>
-      <div class="card field"><label for="f-to"><i class="mk to"></i>하차지 <em>*</em></label><input type="text" id="f-to" placeholder="시·군 (예: 대전)">
+      <div class="card field"><label for="f-to"><i class="mk to"></i><span id="f-tolbl">하차지</span> <em>*</em></label><input type="text" id="f-to" placeholder="시·군 (예: 대전)">
+        <div class="amtbox xamtbox" id="f-toamtbox" hidden><span class="xl">운임</span><input type="text" id="f-toamt" class="num" inputmode="numeric" placeholder="금액" aria-label="하차지 1 운임"><span>원</span></div>
         <input type="text" id="f-toaddr" class="addrin" placeholder="상세주소 (예: 대덕구 대화로 100)" aria-label="하차지 상세주소">
         <div class="contact"><input type="text" id="f-toname" placeholder="하차 담당자" aria-label="하차지 담당자 이름"><input type="tel" id="f-tophone" class="phone" inputmode="tel" placeholder="하차지 연락처" aria-label="하차지 연락처"></div><div class="xpbox phx" id="f-xp-to"></div><button type="button" class="addphone phx" data-addphone="to">+ 연락처 추가</button>
-        <div class="amtbox xamtbox" id="f-toamtbox" hidden><input type="text" id="f-toamt" class="num" inputmode="numeric" placeholder="하차지 1 운임" aria-label="하차지 1 운임"><span>원</span></div>
         <div class="xstops" id="f-xto"></div><button type="button" class="addstop" data-addstop="to"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>하차지 추가</button>
         
         <details class="more todmore" id="f-todmore"><summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="f-todlbl">하차일 더보기</span><span id="f-todsum"></span></summary><div class="todate"><label for="f-todate">하차일</label><input type="date" id="f-todate">
@@ -1239,7 +1260,7 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
     <div class="card" id="s-acts"></div>
     <div class="gt">업데이트 내용</div>
     <div class="card chgs" id="s-changes"></div>
-    <p class="ver">아빠장부 1.20.1</p>
+    <p class="ver">아빠장부 1.21.0</p>
   </section>
 </div>
 
