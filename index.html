@@ -413,7 +413,10 @@ body.selecting .row .legs{display:none}
 #f.subjob .addrin,#f.subjob .places,#f.subjob .xstop .contact,#f.subjob .xamtbox,#f.subjob .gsum{display:none!important}
 /* 묶음 운행 */
 .xamtbox[hidden]{display:none}
-.gsum{margin:2px 0 0;font-weight:700;color:var(--accent);text-align:right}
+.gsum{display:flex;flex-direction:column;align-items:flex-end;gap:2px;padding:6px 2px}
+.gsum b{font-size:30px;font-weight:800;color:var(--accent)}
+.gsum small{font-size:14px;color:var(--muted)}
+#f .gsum:not([hidden]) ~ .amtbox,#f .gsum:not([hidden]) ~ .quick{display:none}
 .gsum[hidden]{display:none}
 .gstate{grid-column:1/-1;font-size:15px}
 .gcnt{font-weight:700;color:var(--late)}
@@ -1130,11 +1133,12 @@ body.gated nav.tabs,body.gated .toast,body.gated .askbar{visibility:hidden}
         <div class="contact"><input type="text" id="f-toname" placeholder="하차 담당자" aria-label="하차지 담당자 이름"><input type="tel" id="f-tophone" class="phone" inputmode="tel" placeholder="하차지 연락처" aria-label="하차지 연락처"></div><div class="xpbox phx" id="f-xp-to"></div><button type="button" class="addphone phx" data-addphone="to">+ 연락처 추가</button>
         <div class="amtbox xamtbox" id="f-toamtbox" hidden><input type="text" id="f-toamt" class="num" inputmode="numeric" placeholder="하차지 1 운임" aria-label="하차지 1 운임"><span>원</span></div>
         <div class="xstops" id="f-xto"></div><button type="button" class="addstop" data-addstop="to"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>하차지 추가</button>
-        <p class="gsum num" id="f-gsum" hidden></p>
+        
         <details class="more todmore" id="f-todmore"><summary><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="f-todlbl">하차일 더보기</span><span id="f-todsum"></span></summary><div class="todate"><label for="f-todate">하차일</label><input type="date" id="f-todate">
           <div class="quick"><button type="button" data-tod="0">같은 날</button><button type="button" data-tod="1">다음 날</button><button type="button" data-tod="2">모레</button></div>
           <small class="hint small">비워 두면 상차일과 같은 날로 봐요</small></div></details></div>
       <div class="card field"><label for="f-amt"><span id="f-amtlbl">운임</span> <em>*</em></label>
+        <div class="gsum" id="f-gsum" hidden><b class="num" id="f-gtotal"></b><small id="f-gnote"></small></div>
         <div class="amtbox"><input type="text" id="f-amt" class="num" inputmode="numeric" placeholder="예: 450,000"><span>원</span></div>
         <div class="quick"><button type="button" data-add="10000">+1만</button><button type="button" data-add="50000">+5만</button><button type="button" data-add="100000">+10만</button><button type="button" data-add="0">지우기</button></div>
         <div class="seg g" id="f-pt" role="group" aria-label="운임 받는 방식">

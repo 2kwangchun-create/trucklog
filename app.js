@@ -2280,8 +2280,8 @@ function renderStops(list){['from','to'].forEach(k=>{$('f-x'+k).innerHTML=(list|
 function syncGrpForm(){
   const to=readStops(true).filter(x=>x.k==='to'), own=formJob!=='sub', first=Number($('f-amt').value.replace(/\D/g,''))||0, on=own&&to.some(x=>x.m);
   $('f-toamtbox').hidden=!(own&&to.length); if(document.activeElement!==$('f-toamt'))$('f-toamt').value=$('f-amt').value;
-  $('f-amtlbl').textContent=!own?'기사 운임':on?'운임 (하차지 1)':'운임';
-  $('f-gsum').hidden=!on; if(on)$('f-gsum').textContent=`합계 ${won(first+sumBy(to,x=>x.m))} · ${to.length+1}곳 (곳마다 따로 받아요)`;
+  $('f-amtlbl').textContent=!own?'기사 운임':on?'운임 합계':'운임';
+  $('f-gsum').hidden=!on; if(on){$('f-gtotal').textContent=won(first+sumBy(to,x=>x.m));$('f-gnote').textContent=`${to.length+1}곳 · 곳마다 따로 받아요`}
 }
 $('f').addEventListener('input',e=>{const x=e.target;
   if(x.classList.contains('xm')||x.id==='f-toamt'){const n=x.value.replace(/\D/g,'').slice(0,12);x.value=n?comma(Number(n)):''}
@@ -2322,7 +2322,7 @@ const readForm=()=>{const f=readForm0();
   delete g.clientPhone; delete g.clientName; return g};
 function formMissing(f){if(readStops().some(x=>!x.c))return ['추가한 곳의 시·군'];
   if(formJob==='sub')return [!f.date&&'상차일',!f.sub&&'기사',!f.from&&'상차지',!f.to&&'하차지',!f.subPay&&'기사 운임'].filter(Boolean);
-  return [!f.date&&'상차일',!f.from&&'상차지',!f.to&&'하차지',!f.amount&&'운임',!f.memo&&'메모'].filter(Boolean)}
+  return [!f.date&&'상차일',!f.from&&'상차지',!f.to&&'하차지',!f.amount&&($('f-gsum').hidden?'운임':'하차지 1 운임'),!f.memo&&'메모'].filter(Boolean)}
 ['f-amt','f-fee','f-oamt'].forEach(id=>$(id).addEventListener('input',e=>{const n=e.target.value.replace(/\D/g,'').slice(0,12);e.target.value=n?comma(Number(n)):''}));
 function setPt(v){formPt=v;document.querySelectorAll('#f-pt [data-pt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pt===v))}
 // 등록 화면 위쪽: [운행 기록 | 지출 기록] 고르기, 제목·취소 버튼은 지금 하는 일에 맞춤
